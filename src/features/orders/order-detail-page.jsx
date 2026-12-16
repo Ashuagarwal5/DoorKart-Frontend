@@ -1,6 +1,7 @@
 'use client';
 
 import { OrderReturnsPanel } from '@/features/returns/order-returns';
+import { ReturnBadge } from '@/features/returns/return-badge';
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -8,32 +9,44 @@ import { useParams } from 'next/navigation';
 import { Card, DetailRow } from '@/components/ui/card';
 import { DataTable } from '@/components/ui/data-table';
 import { Button } from '@/components/ui/button';
+import { Icon } from '@/components/ui/icons';
+import { ProductThumb } from '@/components/products/product-thumb';
 import { PageHeader } from '@/components/ui/page-header';
-import { QueryView, TableSkeleton } from '@/components/ui/states';
+import { QueryView, DetailSkeleton } from '@/components/ui/states';
 import { OrderStatusBadge, PaymentStatusBadge } from '@/components/ui/status-badge';
-import { ORDER_STATUS_LABEL } from '@/constants/status';
-import { CollectCashAction, OrderActions } from '@/features/orders/order-actions';
-import { CustomerContact } from '@/features/orders/customer-contact';
+import { CollectCashAction, OrderActions, UndoCashAction } from '@/features/orders/order-actions';
+import { addressText } from '@/features/orders/customer-contact';
+import { CustomerFlagNotice, OrderCustomerCard } from '@/features/orders/order-customer-card';
+import { OrderBill } from '@/features/orders/order-bill';
 import { OrderProgress } from '@/features/orders/order-progress';
+import { OrderTimeline } from '@/features/orders/order-timeline-card';
+import { currentEntry, statusLabel } from '@/features/orders/order-timeline';
+import { useToast } from '@/components/ui/toast';
+import { copyText } from '@/utils/clipboard';
+import { useNow } from '@/hooks/use-now';
 import { useApiQuery } from '@/hooks/use-api-query';
 import { fetchOrder } from '@/services/api/admin-api';
 import { formatDateTime } from '@/utils/date';
 import { formatCurrency } from '@/utils/money';
+import { cn } from '@/utils/cn';
 
 const ITEM_COLUMNS = [
   {
     key: 'product',
     header: 'Product',
     cell: (item) => (
-      <div>
-        <p className="font-medium text-fg">{item.productName}{item.packLabel ? ` - ${item.packLabel}` : ''}<span className="block text-xs text-muted">{item.components?.map(c => `${c.productName} ? ${c.unitsPerPack}`).join(', ')}</span></p>
-        <p className="text-xs text-muted">{item.sku}</p>
+      <div className="flex items-center gap-3">
+        <ProductThumb url={item.productImage} alt="" className="h-12 w-12 shrink-0 rounded-lg border border-line" />
+        <div className="min-w-0">
+          <p className="font-semibold text-fg">{item.productName}{item.packLabel ? ` - ${item.packLabel}` : ''}<span className="block text-xs font-normal text-muted">{item.components?.map(c => `${c.productName} × ${c.unitsPerPack}`).join(', ')}</span></p>
+          <p className="mt-1"><span className="rounded bg-bg px-1.5 py-0.5 font-mono text-[11px] font-normal text-muted">{item.sku}</span></p>
+        </div>
       </div>
     ),
   },
   { key: 'price', header: 'Unit price', align: 'right', cell: (item) => formatCurrency(item.unitPricePaise) },
   { key: 'qty', header: 'Qty', align: 'right', cell: (item) => item.quantity },
-  { key: 'total', header: 'Line total', align: 'right', cell: (item) => formatCurrency(item.lineTotalPaise) },
+  { key: 'total', header: 'Line total', align: 'right', cell: (item) => <span className="font-bold text-fg">{formatCurrency(item.lineTotalPaise)}</span> },
 ];
 
 export function OrderDetailPage() {
@@ -46,11 +59,187 @@ export function OrderDetailPage() {
       skeleton={
         <>
           <PageHeader title="Order" backHref="/orders" backLabel="All orders" />
-          <TableSkeleton rows={8} />
+          <DetailSkeleton />
         </>
       }>
       {(order) => <OrderDetailContent order={order} reload={query.reload} />}
     </QueryView>
+  );
+}
+
+/** "2 h 10 min", "45 min", "3 d 4 h": a length of time in the shop's words. */
+function spanText(milliseconds) {
+  const minutes = Math.max(0, Math.round(milliseconds / 60000));
+  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+  return `${Math.floor(minutes / 1440)} d ${Math.floor((minutes % 1440) / 60)} h`;
+}
+
+/** The colour that tells the shop how urgent the order is. */
+const STEP_TONE = {
+  PLACED: 'border-l-info',
+  CONFIRMED: 'border-l-primary',
+  PACKED: 'border-l-primary',
+  OUT_FOR_DELIVERY: 'border-l-warning',
+  DELIVERY_FAILED: 'border-l-danger',
+  DELIVERED: 'border-l-success',
+  CANCELLED: 'border-l-danger',
+};
+
+function Fact({ icon, label, children, hint, tone }) {
+  return (
+    <div className="flex items-start gap-3 rounded-2xl border border-line bg-surface p-3.5 shadow-sm">
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary"><Icon name={icon} className="h-5 w-5" /></span>
+      <div className="min-w-0">
+        <p className="text-xs font-medium text-muted">{label}</p>
+        <p className={cn('truncate text-base font-bold tabular-nums text-fg', tone)}>{children}</p>
+        {hint ? <p className="truncate text-xs text-muted">{hint}</p> : null}
+      </div>
+    </div>
+  );
+}
+
+/** The four things the shop looks for first: how much, how to pay, where to, and how long it has taken. */
+function OrderFacts({ order }) {
+  const now = useNow(true, 60000);
+  const units = order.items.reduce((sum, item) => sum + item.quantity, 0);
+  const delivered = (order.statusHistory ?? []).findLast((entry) => entry.status === 'DELIVERED');
+  const isOpen = ['PLACED', 'CONFIRMED', 'PACKED', 'OUT_FOR_DELIVERY', 'DELIVERY_FAILED'].includes(order.orderStatus);
+  const address = order.deliveryAddress;
+  const due = order.paymentStatus === 'PENDING' && order.orderStatus !== 'CANCELLED';
+  return (
+    <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <Fact icon="rupee" label="Order total" hint={`${order.items.length} ${order.items.length === 1 ? 'product' : 'products'} · ${units} ${units === 1 ? 'unit' : 'units'}`}>{formatCurrency(order.grandTotalPaise)}</Fact>
+      <Fact icon="returns" label="Cash on delivery" tone={due ? 'text-warning' : 'text-success'} hint={order.paymentCollectedAt ? `Collected ${formatDateTime(order.paymentCollectedAt)}` : undefined}>{order.paymentStatus === 'COLLECTED' ? 'Collected' : order.orderStatus === 'CANCELLED' ? 'Not needed' : `${formatCurrency(order.grandTotalPaise)} to collect`}</Fact>
+      <Fact icon="location" label="Deliver to" hint={`${address.city} - ${address.pincode}`}>{address.area}</Fact>
+      <Fact icon="bell" label={delivered ? 'Delivered in' : isOpen ? 'Open for' : 'Placed'} hint={formatDateTime(order.createdAt)}>
+        {delivered ? spanText(new Date(delivered.createdAt) - new Date(order.createdAt)) : isOpen ? spanText(now - new Date(order.createdAt).getTime()) : formatDateTime(order.createdAt)}
+      </Fact>
+    </div>
+  );
+}
+
+/** One line per item, to paste into a message or tick off while packing. */
+function packingList(order) {
+  return [
+    `Order ${order.orderNumber}`,
+    ...order.items.map((item) => `${item.quantity} x ${item.productName}${item.packLabel ? ` - ${item.packLabel}` : ''} (${item.sku})`),
+  ].join('\n');
+}
+
+function CopyButton({ text, done, icon, label }) {
+  const toast = useToast();
+  const copy = async () => {
+    try {
+      await copyText(text);
+      toast.success(done);
+    } catch {
+      toast.error('Could not copy. Select the text and copy it by hand.');
+    }
+  };
+  return (
+    <button type="button" onClick={copy} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-xs font-medium text-fg hover:bg-bg print:hidden">
+      <Icon name={icon} className="h-4 w-4" /> {label}
+    </button>
+  );
+}
+
+function CopyNumber({ orderNumber }) {
+  const toast = useToast();
+  const copy = async () => {
+    try {
+      await copyText(orderNumber);
+      toast.success(`Order number ${orderNumber} copied.`);
+    } catch {
+      toast.error('Could not copy. Select the number and copy it by hand.');
+    }
+  };
+  return (
+    <button type="button" onClick={copy} aria-label={`Copy order number ${orderNumber}`} title="Copy order number" className="flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-surface text-muted hover:border-primary hover:text-primary">
+      <Icon name="link" className="h-4 w-4" />
+    </button>
+  );
+}
+
+function TotalRow({ label, children }) {
+  return (
+    <div className="flex justify-between gap-4">
+      <dt className="text-muted">{label}</dt>
+      <dd className="tabular-nums">{children}</dd>
+    </div>
+  );
+}
+
+function OrderTotals({ order }) {
+  return (
+    <dl className="ml-auto w-full space-y-1.5 rounded-2xl border border-line bg-surface p-4 text-sm shadow-sm md:max-w-xs md:border-0 md:p-0 md:shadow-none">
+      <TotalRow label="Subtotal">{formatCurrency(order.subtotalPaise)}</TotalRow>
+      <TotalRow label="Delivery charge">{order.deliveryChargePaise === 0 ? 'Free' : formatCurrency(order.deliveryChargePaise)}</TotalRow>
+      <TotalRow label="Discount">{order.discountPaise === 0 ? '—' : `-${formatCurrency(order.discountPaise)}`}</TotalRow>
+      <div className="flex justify-between gap-4 border-t border-line pt-2 text-base font-bold text-fg">
+        <dt>Grand total</dt>
+        <dd className="tabular-nums">{formatCurrency(order.grandTotalPaise)}</dd>
+      </div>
+    </dl>
+  );
+}
+
+/** What the order is waiting for, in the shop's words. */
+function nextStep(order) {
+  switch (order.orderStatus) {
+    case 'PLACED':
+      return { icon: 'bell', title: 'New order: approve or reject it', hint: 'Check the items and address, and call the customer if anything is unclear.' };
+    case 'CONFIRMED':
+      return { icon: 'products', title: 'Pack this order', hint: 'Collect the items below, then mark it as packed.' };
+    case 'PACKED':
+      return { icon: 'delivery', title: 'Ready to leave the shop', hint: 'Print the bill and send it out for delivery.' };
+    case 'OUT_FOR_DELIVERY':
+      return { icon: 'delivery', title: 'Out for delivery', hint: `Collect ${formatCurrency(order.grandTotalPaise)} in cash, then record the delivery and the payment.` };
+    case 'DELIVERY_FAILED':
+      return { icon: 'alert', title: 'Delivery failed', hint: 'Send it out again, or cancel the order.' };
+    case 'DELIVERED':
+      return order.paymentStatus === 'PENDING'
+        ? { icon: 'returns', title: 'Delivered, cash not yet recorded', hint: `${formatCurrency(order.grandTotalPaise)} is still to be marked as collected.` }
+        : { icon: 'check', title: 'Order complete', hint: 'Delivered, with nothing left to collect.' };
+    default: {
+      const label = statusLabel(order);
+      const entry = currentEntry(order);
+      const when = entry ? ` on ${formatDateTime(entry.createdAt)}` : '';
+      const who = entry?.changedBy ? ` by ${entry.changedBy.name}` : '';
+      return {
+        icon: 'close',
+        title: `Order ${label.charAt(0).toLowerCase()}${label.slice(1)}`,
+        hint: `${label === 'Rejected' ? 'Rejected' : 'Cancelled'}${when}${who}. Its stock went back on sale.${entry?.note ? ` Reason: ${entry.note}` : ''}`,
+      };
+    }
+  }
+}
+
+function NextStep({ order, reload }) {
+  const step = nextStep(order);
+  return (
+    <section aria-labelledby="next-heading" className={cn('overflow-hidden rounded-2xl border border-l-4 border-line bg-surface shadow-sm', STEP_TONE[order.orderStatus])}>
+      {order.orderStatus === 'CANCELLED' ? null : (
+        <div className="border-b border-line px-4 py-5 sm:px-6">
+          <OrderProgress status={order.orderStatus} history={order.statusHistory} />
+        </div>
+      )}
+      <div className="flex flex-col gap-4 bg-tint px-4 py-4 sm:px-6 md:flex-row md:items-center md:justify-between">
+        <div className="flex min-w-0 items-center gap-3.5">
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-line bg-surface text-primary shadow-sm">
+            <Icon name={step.icon} className="h-6 w-6" />
+          </span>
+          <div className="min-w-0">
+            <h2 id="next-heading" className="text-base font-bold leading-snug text-fg">{step.title}</h2>
+            <p className="mt-0.5 text-sm leading-snug text-muted">{step.hint}</p>
+          </div>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2 md:justify-end [&_button]:min-h-10">
+          {order.orderStatus === 'CANCELLED' ? null : <OrderActions order={order} onChanged={reload} quiet />}
+          <CollectCashAction order={order} onChanged={reload} />
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -59,131 +248,112 @@ function OrderDetailContent({ order, reload }) {
 
   return (
     <>
-      <PageHeader
-        title={order.orderNumber}
-        description={`Placed ${formatDateTime(order.createdAt)}`}
-        backHref="/orders"
-        backLabel="All orders"
-        actions={
-          <>
-            <OrderStatusBadge status={order.orderStatus} />
-            <PaymentStatusBadge status={order.paymentStatus} />
-            <Button size="sm" className="print:hidden" onClick={() => window.print()}>
-              Print packing slip
-            </Button>
-          </>
-        }
-      />
-
-      <div className="mb-6 rounded-xl border border-line bg-surface px-4 py-5 sm:px-6">
-        <OrderProgress status={order.orderStatus} />
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
-          <Card title="Update order" className="print:hidden">
-            <OrderActions order={order} onChanged={reload} />
-          </Card>
-
-          <Card title="Items">
-            <DataTable caption="Order items" columns={ITEM_COLUMNS} rows={order.items} getKey={(item) => item.id} />
-            <dl className="mt-4 ml-auto w-full max-w-xs space-y-1.5 text-sm">
-              <div className="flex justify-between">
-                <dt className="text-muted">Subtotal</dt>
-                <dd>{formatCurrency(order.subtotalPaise)}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-muted">Delivery charge</dt>
-                <dd>{order.deliveryChargePaise === 0 ? 'Free' : formatCurrency(order.deliveryChargePaise)}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-muted">Discount</dt>
-                <dd>{order.discountPaise === 0 ? '—' : `-${formatCurrency(order.discountPaise)}`}</dd>
-              </div>
-              <div className="flex justify-between border-t border-line pt-2 text-base font-semibold">
-                <dt>Grand total</dt>
-                <dd>{formatCurrency(order.grandTotalPaise)}</dd>
-              </div>
-            </dl>
-          </Card>
-
-          <Card title="Status history" className="print:hidden">
-            <ol className="space-y-4">
-              {order.statusHistory.map((entry, index) => (
-                <li key={`${entry.status}-${entry.createdAt}-${index}`} className="flex gap-3">
-                  <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
-                  <div className="min-w-0 text-sm">
-                    <p className="font-medium text-fg">{ORDER_STATUS_LABEL[entry.status]}</p>
-                    <p className="text-xs text-muted">
-                      {formatDateTime(entry.createdAt)} · {entry.changedBy ? entry.changedBy.name : 'Customer'}
-                    </p>
-                    {entry.note ? <p className="mt-1 text-fg">“{entry.note}”</p> : null}
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </Card>
-          <OrderReturnsPanel orderId={order.id} orderUpdatedAt={order.updatedAt} />
-        </div>
-
-        <div className="space-y-6">
-          <Card title="Payment">
-            <dl className="space-y-3">
-              <DetailRow label="Method">Cash on Delivery</DetailRow>
-              <DetailRow label="Status">
+      <OrderBill order={order} />
+      <div className="space-y-6 print:hidden">
+        <header className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex min-w-0 items-start gap-3">
+            <Link href="/orders" aria-label="All orders" title="All orders" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-muted hover:border-primary hover:text-primary">
+              <Icon name="arrowLeft" />
+            </Link>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="break-all text-2xl font-bold tracking-tight text-fg">{order.orderNumber}</h1>
+                <CopyNumber orderNumber={order.orderNumber} />
+                <OrderStatusBadge status={order.orderStatus} label={statusLabel(order)} />
                 <PaymentStatusBadge status={order.paymentStatus} />
-              </DetailRow>
-              <DetailRow label="Amount">{formatCurrency(order.grandTotalPaise)}</DetailRow>
-              {order.paymentCollectedAt ? (
-                <DetailRow label="Collected">{formatDateTime(order.paymentCollectedAt)}</DetailRow>
-              ) : null}
-            </dl>
-
-            {order.canCollectPayment ? (
-              <div className="mt-4">
-                <CollectCashAction order={order} onChanged={reload} />
+                <ReturnBadge returns={order.returns} href="#returns" />
               </div>
-            ) : order.paymentStatus === 'PENDING' ? (
-              <p className="mt-4 text-xs text-muted">
-                Cash can be recorded once the order is out for delivery or delivered.
-              </p>
-            ) : null}
+              <p className="mt-1 text-sm text-muted">Placed {formatDateTime(order.createdAt)}</p>
+            </div>
+          </div>
+          <Button onClick={() => window.print()} className="gap-2">
+            <Icon name="print" className="h-4 w-4" />
+            Print bill
+          </Button>
+        </header>
 
-            {order.paymentHistory.length > 0 ? (
-              <ul className="mt-4 space-y-2 border-t border-line pt-3 text-xs text-muted">
-                {order.paymentHistory.map((entry, index) => (
-                  <li key={`${entry.createdAt}-${index}`}>
-                    {formatDateTime(entry.createdAt)} · marked {entry.toStatus.toLowerCase()} by{' '}
-                    {entry.changedBy?.name ?? 'an admin'}
-                    {entry.note ? ` — “${entry.note}”` : ''}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </Card>
+        <CustomerFlagNotice order={order} />
 
-          <Card title="Customer">
-            <dl className="space-y-3">
-              <DetailRow label="Name">
-                <Link href={`/customers/${order.customerId}`} className="text-primary hover:underline">
-                  {order.customerName}
-                </Link>
-              </DetailRow>
-              <DetailRow label="Phone">{order.customerPhone}</DetailRow>
-            </dl>
-            <CustomerContact order={order} />
-          </Card>
+        <NextStep order={order} reload={reload} />
 
-          <Card title="Delivery address">
-            <address className="space-y-0.5 text-sm not-italic text-fg">
-              <p>{address.addressLine1}</p>
-              {address.addressLine2 ? <p>{address.addressLine2}</p> : null}
-              {address.landmark ? <p className="text-muted">Landmark: {address.landmark}</p> : null}
-              <p>
-                {address.area}, {address.city} - {address.pincode}
-              </p>
-            </address>
-          </Card>
+        <OrderFacts order={order} />
+
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-3">
+          <div className="min-w-0 space-y-6 lg:col-span-2">
+            <section aria-labelledby="items-heading">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 id="items-heading" className="text-xs font-semibold uppercase tracking-wider text-muted">
+                  Items ({order.items.length}) · {order.items.reduce((sum, item) => sum + item.quantity, 0)} units to pack
+                </h2>
+                <CopyButton text={packingList(order)} done="Packing list copied." icon="orders" label="Copy packing list" />
+              </div>
+              <DataTable caption="Order items" columns={ITEM_COLUMNS} rows={order.items} getKey={(item) => item.id} footer={<OrderTotals order={order} />} />
+            </section>
+
+            <OrderTimeline order={order} />
+            <div id="returns" className="scroll-mt-24">
+              <OrderReturnsPanel orderId={order.id} orderUpdatedAt={order.updatedAt} />
+            </div>
+          </div>
+
+          <div className="min-w-0 space-y-6">
+            <Card title="Payment">
+              <div className="mb-4 flex items-center justify-between gap-3 rounded-xl bg-bg px-4 py-3">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-muted">Amount</p>
+                  <p className="text-2xl font-bold tabular-nums text-fg">{formatCurrency(order.grandTotalPaise)}</p>
+                </div>
+                <PaymentStatusBadge status={order.paymentStatus} />
+              </div>
+              <dl className="space-y-3">
+                <DetailRow label="Method">Cash on Delivery</DetailRow>
+                {order.paymentCollectedAt ? (
+                  <DetailRow label="Collected">{formatDateTime(order.paymentCollectedAt)}</DetailRow>
+                ) : null}
+              </dl>
+
+              {!order.canCollectPayment && order.paymentStatus === 'PENDING' ? (
+                <p className="mt-4 text-xs text-muted">
+                  Cash can be recorded once the order is out for delivery or delivered.
+                </p>
+              ) : null}
+
+              {order.paymentStatus === 'COLLECTED' ? (
+                <div className="mt-4">
+                  <UndoCashAction order={order} onChanged={reload} />
+                </div>
+              ) : null}
+
+            </Card>
+
+            <OrderCustomerCard order={order} />
+
+            <Card title="Delivery address">
+              <div className="flex gap-3">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
+                  <Icon name="location" />
+                </span>
+                <address className="min-w-0 space-y-0.5 break-words text-sm not-italic text-fg">
+                  <p>{address.addressLine1}</p>
+                  {address.addressLine2 ? <p>{address.addressLine2}</p> : null}
+                  {address.landmark ? <p className="text-muted">Landmark: {address.landmark}</p> : null}
+                  <p>
+                    {address.area}, {address.city} - {address.pincode}
+                  </p>
+                </address>
+              </div>
+              <div className="mt-4 flex flex-wrap gap-2 print:hidden">
+              <CopyButton text={addressText(order)} done="Address copied." icon="link" label="Copy address" />
+              <a
+                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${address.addressLine1}, ${address.area}, ${address.city} ${address.pincode}`)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-xs font-medium text-fg hover:bg-bg">
+                <Icon name="location" className="h-4 w-4" /> Open in Maps
+              </a>
+              </div>
+            </Card>
+          </div>
         </div>
       </div>
     </>

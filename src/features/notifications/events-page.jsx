@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { PageHeader } from '@/components/ui/page-header';
-import { QueryView } from '@/components/ui/states';
+import { QueryView, DetailSkeleton } from '@/components/ui/states';
 import { useToast } from '@/components/ui/toast';
 import { useApiQuery } from '@/hooks/use-api-query';
 import { fetchNotificationEvents, setEventEnabled } from '@/services/api/notifications-api';
@@ -20,7 +20,7 @@ export function EventsPage() {
     <>
       <PageHeader title="Event configuration" description="Business events that can notify a customer. Turning an event off stops all notifications for it." />
       <NotificationsNav />
-      <QueryView query={query}>
+      <QueryView query={query} skeleton={<DetailSkeleton />}>
         {(events) => {
           const groups = [...new Set(events.map((event) => event.group))];
           return (

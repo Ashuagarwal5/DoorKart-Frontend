@@ -23,6 +23,13 @@ export const ORDER_STATUS_TONE = {
   DELIVERY_FAILED: 'danger',
 };
 
+/** Who closed a cancelled order, as the server reports it in `cancelledBy`. */
+export const CANCELLED_BY_LABEL = {
+  CUSTOMER: 'Cancelled by customer',
+  SHOP: 'Cancelled by admin',
+  REJECTED: 'Rejected',
+};
+
 export const PAYMENT_STATUS_LABEL = {
   PENDING: 'Pending',
   COLLECTED: 'Collected',
@@ -45,6 +52,25 @@ export const ORDER_ACTION = {
   CANCELLED: { label: 'Cancel order', variant: 'danger' },
   DELIVERY_FAILED: { label: 'Delivery failed', variant: 'secondary' },
 };
+
+/** The same move reads differently depending on where the order is now. */
+const ACTION_FROM = {
+  PLACED: { CONFIRMED: { label: 'Approve order', short: 'Approve' }, CANCELLED: { label: 'Reject order', short: 'Reject' } },
+  DELIVERY_FAILED: { OUT_FOR_DELIVERY: { label: 'Send out again', short: 'Resend' } },
+};
+
+const ACTION_SHORT = {
+  CONFIRMED: 'Confirm',
+  PACKED: 'Pack',
+  OUT_FOR_DELIVERY: 'Send out',
+  DELIVERED: 'Delivered',
+  CANCELLED: 'Cancel',
+  DELIVERY_FAILED: 'Failed',
+};
+
+export function orderAction(from, to) {
+  return { ...ORDER_ACTION[to], short: ACTION_SHORT[to], ...ACTION_FROM[from]?.[to] };
+}
 
 /** Past tense for the confirmation toast. */
 export const ORDER_ACTION_DONE = {

@@ -6,8 +6,8 @@ import {
   PAYMENT_STATUS_TONE,
 } from '@/constants/status';
 
-export function OrderStatusBadge({ status }) {
-  return <Badge tone={ORDER_STATUS_TONE[status]}>{ORDER_STATUS_LABEL[status]}</Badge>;
+export function OrderStatusBadge({ status, label }) {
+  return <Badge tone={ORDER_STATUS_TONE[status]}>{label ?? ORDER_STATUS_LABEL[status]}</Badge>;
 }
 
 export function PaymentStatusBadge({ status }) {

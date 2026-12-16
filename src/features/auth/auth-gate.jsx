@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 
 import { AppShell } from '@/components/layout/app-shell';
 import { Button } from '@/components/ui/button';
-import { FullScreenSpinner } from '@/components/ui/states';
+import { AppSkeleton } from '@/components/layout/app-skeleton';
 import { useAuth } from '@/features/auth/auth-context';
 import { describeApiError } from '@/services/api/api-error';
 
@@ -41,7 +41,7 @@ export function AuthGate({ children }) {
 
   if (state.status !== 'authenticated') {
     // Loading, or signed out and being sent to /login.
-    return <FullScreenSpinner label={state.status === 'loading' ? 'Loading…' : 'Redirecting to sign in…'} />;
+    return <AppSkeleton label={state.status === 'loading' ? 'Loading…' : 'Redirecting to sign in…'} />;
   }
 
   return <AppShell>{children}</AppShell>;

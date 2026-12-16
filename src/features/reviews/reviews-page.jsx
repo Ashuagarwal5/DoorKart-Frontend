@@ -6,8 +6,8 @@ import { Button } from '@/components/ui/button';
 import { DataTable } from '@/components/ui/data-table';
 import { TextField, TextArea, SelectField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
-import { Pagination } from '@/components/ui/pagination';
-import { QueryView } from '@/components/ui/states';
+import { Pagination, DEFAULT_PAGE_SIZE } from '@/components/ui/pagination';
+import { QueryView, TextSkeleton } from '@/components/ui/states';
 import { useToast } from '@/components/ui/toast';
 import { useApiQuery } from '@/hooks/use-api-query';
 import { fetchProducts } from '@/services/api/admin-api';
@@ -16,8 +16,8 @@ import { getErrorMessage } from '@/services/api/api-error';
 
 export function ReviewsPage() {
   const toast = useToast();
-  const [filters, setFilters] = useState({ search: '', status: '', origin: '', verified: '', deleted: 'false', page: 1 });
-  const query = useApiQuery(JSON.stringify(filters), () => fetchReviews({ ...filters, limit: 20 }));
+  const [filters, setFilters] = useState({ search: '', status: '', origin: '', verified: '', deleted: 'false', page: 1, limit: DEFAULT_PAGE_SIZE });
+  const query = useApiQuery(JSON.stringify(filters), () => fetchReviews({ ...filters }));
   const [adding, setAdding] = useState(false);
   const [moderation, setModeration] = useState(null);
   const [note, setNote] = useState('');
@@ -46,7 +46,7 @@ export function ReviewsPage() {
       <TextArea label="Note to the reviewer (optional)" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
       <div className="flex gap-2"><Button type="submit" variant="primary" loading={busy}>Confirm {moderation.action}</Button><Button disabled={busy} onClick={() => setModeration(null)}>Cancel</Button></div>
     </form>}
-    <QueryView query={query}>{(data) => <>{data.items.length === 0 ? <p className="rounded-xl border border-line p-8 text-muted">No reviews match these filters.</p> : <DataTable caption="Product reviews" columns={columns} rows={data.items} getKey={(r) => r.id} />}<Pagination pagination={data.pagination} onPageChange={(page) => setFilters((old) => ({ ...old, page }))} /></>}</QueryView>
+    <QueryView query={query}>{(data) => <>{data.items.length === 0 ? <p className="rounded-xl border border-line p-8 text-muted">No reviews match these filters.</p> : <DataTable caption="Product reviews" columns={columns} rows={data.items} getKey={(r) => r.id} footer={<Pagination className="" pagination={data.pagination} onPageChange={(page) => setFilters((old) => ({ ...old, page }))} onLimitChange={(limit) => setFilters((old) => ({ ...old, limit, page: 1 }))} />} />}</>}</QueryView>
   </>;
 }
 
@@ -59,7 +59,7 @@ function ManualReviewForm({ onSaved }) {
   return <form className="mb-6 space-y-4 rounded-xl border border-line bg-surface p-5" onSubmit={async (event) => { event.preventDefault(); setBusy(true); try { await createManualReview(form); toast.success('Attributed review added. Approve it to publish.'); onSaved(); } catch (error) { toast.error(getErrorMessage(error)); } finally { setBusy(false); } }}>
     <p>This content will be labeled as shop-entered or imported, with its source visible to customers. It cannot receive a Verified Purchase badge. Only enter content you have permission to publish.</p>
     <TextField label="Find a product" value={search} onChange={(e) => { setSearch(e.target.value); setForm({ ...form, productId: '' }); }} />
-    <QueryView query={products}>{(data) => <SelectField label="Product" required value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value })}><option value="">Select product</option>{data.items.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</SelectField>}</QueryView>
+    <QueryView query={products} skeleton={<TextSkeleton lines={2} />}>{(data) => <SelectField label="Product" required value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value })}><option value="">Select product</option>{data.items.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</SelectField>}</QueryView>
     <SelectField label="Origin" value={form.origin} onChange={(e) => setForm({ ...form, origin: e.target.value === 'IMPORTED' ? 'IMPORTED' : 'ADMIN_ENTERED' })}><option value="ADMIN_ENTERED">Shop-entered review</option><option value="IMPORTED">Imported review</option></SelectField>
     <TextField label="Public source / attribution" required minLength={2} maxLength={200} value={form.sourceLabel} onChange={(e) => setForm({ ...form, sourceLabel: e.target.value })} />
     <SelectField label="Rating" value={form.rating} onChange={(e) => setForm({ ...form, rating: Number(e.target.value) })}>{[5, 4, 3, 2, 1].map((rating) => <option key={rating} value={rating}>{rating} stars</option>)}</SelectField>

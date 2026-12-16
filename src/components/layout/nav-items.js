@@ -4,6 +4,7 @@ export const NAV_GROUPS = [
     label: "Catalog & Ops",
     items: [
       { href: "/", label: "Dashboard", icon: "dashboard" },
+      { href: "/insights", label: "Insights", icon: "insights" },
       { href: "/orders", label: "Orders", icon: "orders" },
       { href: "/products", label: "Products", icon: "products" },
       { href: "/categories", label: "Categories", icon: "categories" },

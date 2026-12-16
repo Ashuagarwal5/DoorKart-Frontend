@@ -3,9 +3,11 @@
 import { useState } from 'react';
 
 import { Icon } from '@/components/ui/icons';
+import { useNow } from '@/hooks/use-now';
 import { resolveMediaUrl } from '@/services/api/config';
 import { cn } from '@/utils/cn';
 import { formatCurrency } from '@/utils/money';
+import { formatRemaining, saleState } from '@/utils/sale';
 
 /** What the stock line on the customer card says, worked out the way the storefront does. */
 export function stockLine({ isCombo, available, lowStockThreshold, allowBackorder }) {
@@ -52,6 +54,12 @@ function PreviewPhotos({ values, isCombo, photoIndex, setPhotoIndex, showCount }
 
 /** Name, price, stock and the add button, as the storefront lays them out. */
 function PreviewDetails({ values, pricing, categoryLabel, stock, isWeb, variant }) {
+  // While a timed sale runs, the sale price is the price; a scheduled one only shows its countdown.
+  const sale = pricing.sale;
+  const now = useNow(Boolean(sale));
+  const saleNow = sale ? saleState(sale.startsAt, sale.endsAt, new Date(now)) : null;
+  const shownPrice = saleNow === 'active' ? sale.pricePaise : pricing.selling;
+  const shownPercent = saleNow === 'active' ? sale.discountPercent : pricing.discountPercent;
   const brandOrCategory = (variant === 'card' ? categoryLabel : values.brand.trim() || categoryLabel) ?? 'Category';
   return (
     <div className="space-y-2 p-3.5">
@@ -66,19 +74,24 @@ function PreviewDetails({ values, pricing, categoryLabel, stock, isWeb, variant 
       <h3 className={cn('break-words font-semibold leading-snug text-fg', isWeb ? 'text-base' : 'line-clamp-2 text-sm')}>{values.name.trim() || 'Your product name'}</h3>
       {pricing.priceValid ? (
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          <span className="text-xl font-bold text-fg">{formatCurrency(pricing.selling)}</span>
-          {pricing.mrp > pricing.selling ? (
+          <span className={cn('text-xl font-bold', saleNow === 'active' ? 'text-danger' : 'text-fg')}>{formatCurrency(shownPrice)}</span>
+          {pricing.mrp > shownPrice ? (
             <>
               <span className="text-xs text-muted line-through">{formatCurrency(pricing.mrp)}</span>
-              {variant === 'card' ? <span className="rounded bg-success-soft px-1.5 py-0.5 text-[11px] font-bold text-success">{pricing.discountPercent}% OFF</span> : null}
+              {variant === 'card' ? <span className="rounded bg-success-soft px-1.5 py-0.5 text-[11px] font-bold text-success">{shownPercent}% OFF</span> : null}
             </>
           ) : null}
         </div>
       ) : (
         <p className="text-xs text-muted">Add pricing to complete the preview</p>
       )}
-      {variant !== 'card' && pricing.priceValid && pricing.mrp > pricing.selling ? (
-        <p className="text-[11px] font-semibold text-success">{pricing.discountPercent}% OFF · Save {formatCurrency(pricing.mrp - pricing.selling)}</p>
+      {variant !== 'card' && pricing.priceValid && pricing.mrp > shownPrice ? (
+        <p className="text-[11px] font-semibold text-success">{shownPercent}% OFF · Save {formatCurrency(pricing.mrp - shownPrice)}</p>
+      ) : null}
+      {sale && saleNow !== 'ended' ? (
+        <p className={cn('inline-flex items-center rounded-md px-2 py-1 text-[11px] font-semibold tabular-nums', saleNow === 'active' ? 'bg-danger text-white' : 'bg-bg text-muted')}>
+          {saleNow === 'active' ? 'Sale ends in ' + formatRemaining(sale.endsAt - now) : 'Sale starts in ' + formatRemaining(sale.startsAt - now)}
+        </p>
       ) : null}
       {isWeb && values.description.trim() ? <p className="line-clamp-3 break-words text-xs text-muted">{values.description}</p> : null}
       <div className="flex items-center justify-between gap-2 pt-1">

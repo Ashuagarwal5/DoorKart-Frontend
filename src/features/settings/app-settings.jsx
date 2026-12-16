@@ -5,7 +5,7 @@ import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { CheckboxField, TextField } from '@/components/ui/field';
-import { QueryView, TableSkeleton } from '@/components/ui/states';
+import { QueryView, FormSkeleton } from '@/components/ui/states';
 import { useToast } from '@/components/ui/toast';
 import { useAdmin } from '@/features/auth/auth-context';
 import { useSectionScroll } from '@/hooks/use-section-scroll';
@@ -35,7 +35,7 @@ export function AppSettings() {
 function SettingsQuery() {
   const query = useApiQuery('settings', () => fetchSettings());
   return (
-    <QueryView query={query} skeleton={<TableSkeleton rows={4} />}>
+    <QueryView query={query} skeleton={<FormSkeleton />}>
       {(view) => <SettingsForm view={view} onSaved={query.reload} />}
     </QueryView>
   );

@@ -26,10 +26,15 @@ export const fetchMe = (signal) =>
 export const fetchDashboard = (signal) =>
   apiRequest('/dashboard', { signal });
 
+export const fetchInsights = (filters, signal) =>
+  apiRequest('/insights', { query: { ...filters }, signal });
+
 // ---- Orders ---------------------------------------------------------------------------
 
 export const fetchOrders = (filters, signal) =>
   apiRequest('/orders', { query: { ...filters }, signal });
+
+export const fetchOrderLocations = (signal) => apiRequest('/orders/locations', { signal });
 
 export const fetchOrder = (id, signal) =>
   apiRequest(`/orders/${encodeURIComponent(id)}`, { signal });
@@ -143,8 +148,24 @@ export const resetStaffPassword = (id, newPassword) =>
   });
 
 /** Super admin only: puts a mistakenly delivered order (cash not collected) back out for delivery. */
+export const undoCashCollection = (id, reason) =>
+  apiRequest(`/orders/${encodeURIComponent(id)}/undo-collection`, {
+    method: 'POST',
+    body: { reason },
+  });
+
 export const reopenDelivery = (id, reason) =>
   apiRequest(`/orders/${encodeURIComponent(id)}/reopen-delivery`, {
     method: 'POST',
     body: { reason },
   });
+
+export const fetchCustomersSummary = (signal) => apiRequest('/customers/summary', { signal });
+
+export const fetchProductBrands = (signal) => apiRequest('/products/brands', { signal });
+
+export const fetchCustomerOrders = (id, filters, signal) =>
+  apiRequest(`/customers/${encodeURIComponent(id)}/orders`, { query: { ...filters }, signal });
+
+export const updateCustomerFlag = (id, input) =>
+  apiRequest(`/customers/${encodeURIComponent(id)}/flag`, { method: 'PATCH', body: input });

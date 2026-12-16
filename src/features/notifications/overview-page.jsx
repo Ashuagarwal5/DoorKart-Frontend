@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Card } from '@/components/ui/card';
 import { MetricCard } from '@/components/ui/metric-card';
 import { PageHeader } from '@/components/ui/page-header';
-import { QueryView } from '@/components/ui/states';
+import { QueryView, CardsSkeleton, TextSkeleton } from '@/components/ui/states';
 import { useApiQuery } from '@/hooks/use-api-query';
 import { fetchNotificationOverview, fetchProviderConfig } from '@/services/api/notifications-api';
 import { useAdmin } from '@/features/auth/auth-context';
@@ -19,7 +19,7 @@ export function NotificationsOverviewPage() {
     <>
       <PageHeader title="Notifications" description="Push notifications and the customer inbox for order, payment, return, account and review events." />
       <NotificationsNav />
-      <QueryView query={query}>
+      <QueryView query={query} skeleton={<CardsSkeleton count={6} />}>
         {(data) => (
           <div className="space-y-5">
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -55,7 +55,7 @@ function SuperAdminConnection() {
   const query = useApiQuery('notification-provider', fetchProviderConfig);
   return (
     <Card title="Firebase connection" action={<Link className="text-sm text-primary underline" href="/notifications/firebase">Manage</Link>}>
-      <QueryView query={query}>
+      <QueryView query={query} skeleton={<TextSkeleton lines={2} />}>
         {(config) => (
           <div className="space-y-1 text-sm">
             <p>

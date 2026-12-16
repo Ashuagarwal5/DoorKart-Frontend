@@ -1,4 +1,14 @@
+import { networkInterfaces } from "node:os";
+
+// `next dev` refuses its own scripts and hot reload to any host but localhost, which leaves the
+// panel stuck on "Loading..." when opened by network address. Allow this machine's addresses.
+const ownAddresses = Object.values(networkInterfaces())
+  .flat()
+  .filter((net) => net && net.family === "IPv4" && !net.internal)
+  .map((net) => net.address);
+
 const nextConfig = {
+  allowedDevOrigins: ownAddresses,
   output: "standalone",
   // Match the existing client timeout for video uploads.
   experimental: { proxyTimeout: 180_000 },

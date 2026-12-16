@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { explainFailure, initialValues, parseCmToMm, pricingSummary, suggestSku, toCreateInput, toUpdateInput, validate } from '@/features/products/product-form-model';
+import { explainFailure, initialValues, parseCmToMm, pricingSummary, suggestSku, toCreateInput, toUpdateInput, validate, validateSale } from '@/features/products/product-form-model';
 import { ApiError } from '@/services/api/api-error';
+import { toLocalInput } from '@/utils/sale';
 
 const filled = (overrides = {}) => ({
   ...initialValues(),
@@ -108,5 +109,33 @@ describe('explainFailure', () => {
     const failure = explainFailure(error);
     expect(failure.fields).toEqual({});
     expect(failure.message).toMatch(/older than this admin panel.*Brand, Out-of-stock behaviour.*migrations/);
+  });
+});
+
+describe('validateSale', () => {
+  const pricing = { selling: 15900 };
+  const later = (hours) => toLocalInput(new Date(Date.now() + hours * 3600000));
+  const base = () => ({ saleOn: true, salePrice: '129', saleStart: later(0), saleEnd: later(24) });
+
+  it('has nothing to say when the sale is off or fine', () => {
+    expect(validateSale({ ...base(), saleOn: false, salePrice: '' }, pricing)).toEqual({});
+    expect(validateSale(base(), pricing)).toEqual({});
+  });
+
+  it('asks for every missing field', () => {
+    const errors = validateSale({ saleOn: true, salePrice: '', saleStart: '', saleEnd: '' }, pricing);
+    expect(Object.keys(errors).sort()).toEqual(['salePricePaise', 'saleEndsAt', 'saleStartsAt'].sort());
+  });
+
+  it('refuses a price that is not below the selling price', () => {
+    expect(validateSale({ ...base(), salePrice: '159' }, pricing).salePricePaise).toMatch(/lower/);
+    expect(validateSale({ ...base(), salePrice: '0' }, pricing).salePricePaise).toMatch(/above/);
+  });
+
+  it('refuses an end in the past, before the start, too short or too long', () => {
+    expect(validateSale({ ...base(), saleStart: later(-48), saleEnd: later(-24) }, pricing).saleEndsAt).toMatch(/future/);
+    expect(validateSale({ ...base(), saleStart: later(10), saleEnd: later(5) }, pricing).saleEndsAt).toMatch(/after it starts/);
+    expect(validateSale({ ...base(), saleStart: later(1), saleEnd: toLocalInput(new Date(Date.now() + 3720000)) }, pricing).saleEndsAt).toMatch(/5 minutes/);
+    expect(validateSale({ ...base(), saleEnd: later(24 * 400) }, pricing).saleEndsAt).toMatch(/366/);
   });
 });

@@ -1,24 +1,29 @@
 'use client';
 
+import { useState } from 'react';
+
 import { FieldShell, controlClass } from '@/components/ui/field';
 import { Icon } from '@/components/ui/icons';
+import { Switch } from '@/components/ui/switch';
 import { cn } from '@/utils/cn';
+
+export { Switch };
 
 /** One titled block of the product form. */
 export function FormSection({ icon, title, description, aside, children, className }) {
   return (
-    <section className={cn('rounded-2xl border border-line bg-surface p-5 sm:p-6', className)}>
-      <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 gap-3">
-          {icon ? <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary"><Icon name={icon} className="h-[18px] w-[18px]" /></span> : null}
+    <section className={cn('rounded-2xl border border-line bg-surface shadow-sm', className)}>
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-t-2xl border-b border-line bg-tint px-4 py-3 sm:px-5">
+        <div className="flex min-w-0 items-center gap-3">
+          {icon ? <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-primary"><Icon name={icon} className="h-[18px] w-[18px]" /></span> : null}
           <div className="min-w-0">
-            <h2 className="text-base font-semibold text-fg">{title}</h2>
-            {description ? <p className="mt-0.5 text-sm text-muted">{description}</p> : null}
+            <h2 className="text-[15px] font-bold text-fg">{title}</h2>
+            {description ? <p className="text-xs text-muted">{description}</p> : null}
           </div>
         </div>
         {aside}
       </header>
-      {children}
+      <div className="p-4 sm:p-5">{children}</div>
     </section>
   );
 }
@@ -49,17 +54,6 @@ export function ToggleCard({ checked, onChange, title, description, icon, disabl
         <span className="mt-1 block text-xs text-muted">{description}</span>
       </span>
       {leading ? null : box}
-    </label>
-  );
-}
-
-/** An on/off switch; a checkbox underneath, so it is announced and toggled like one. */
-export function Switch({ checked, onChange, label, disabled }) {
-  return (
-    <label className={cn('inline-flex cursor-pointer items-center gap-2.5', disabled && 'cursor-not-allowed opacity-60')}>
-      <input type="checkbox" role="switch" checked={checked} onChange={onChange} disabled={disabled} className="peer sr-only" />
-      <span aria-hidden="true" className="relative h-6 w-11 rounded-full bg-line transition-colors peer-checked:bg-success peer-focus-visible:ring-2 peer-focus-visible:ring-primary/40 after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:after:translate-x-5" />
-      <span className="text-sm font-semibold text-fg">{label}</span>
     </label>
   );
 }
@@ -103,17 +97,18 @@ export function Checklist({ title, items, footer, showProgress = false, disabled
   const met = items.filter((item) => item.done).length;
   const ready = required.every((item) => item.done);
   return (
-    <section className="rounded-2xl border border-line bg-surface p-5">
-      <header className="flex items-center justify-between gap-2">
+    <section className="rounded-2xl border border-line bg-surface shadow-sm">
+      <header className="flex items-center justify-between gap-2 rounded-t-2xl border-b border-line bg-tint px-4 py-3">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-fg">{title}</h2>
         <span className={cn('rounded-full px-2 py-0.5 text-xs font-semibold', ready ? 'bg-success-soft text-success' : 'bg-warning-soft text-warning')}>{badge === 'percent' ? `${Math.round((met / items.length) * 100)}% Ready` : badge === 'ready' ? `${met}/${items.length} Ready` : `${met}/${items.length} met`}</span>
       </header>
+      <div className="p-4">
       {showProgress ? (
-        <div className="mt-3 h-2 overflow-hidden rounded-full bg-bg" role="progressbar" aria-label={title} aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={met}>
+        <div className="mb-4 h-2 overflow-hidden rounded-full bg-bg" role="progressbar" aria-label={title} aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={met}>
           <div className="h-full rounded-full bg-success transition-[width]" style={{ width: `${(met / items.length) * 100}%` }} />
         </div>
       ) : null}
-      <ul className="mt-4 space-y-2">
+      <ul className="space-y-2">
         {items.map((item) => {
           const body = (
             <>
@@ -138,6 +133,7 @@ export function Checklist({ title, items, footer, showProgress = false, disabled
         })}
       </ul>
       {footer ? <p className="mt-4 flex gap-2 border-t border-line pt-3 text-xs text-muted"><Icon name="info" className="h-4 w-4" />{footer}</p> : null}
+      </div>
     </section>
   );
 }
@@ -168,5 +164,33 @@ export function ListToolbar({ textareaId, value, onChange, disabled }) {
       <button type="button" disabled={disabled} onClick={() => insert('numbered')} className="rounded px-2 py-1 text-xs font-medium text-muted hover:bg-surface hover:text-fg">1. Numbered list</button>
       <span className="ml-auto text-[11px] text-muted">Plain text, as shown in the app</span>
     </div>
+  );
+}
+
+/**
+ * "Custom %": type any percentage and it is handed to `onApply` (a number above 0 and below 100,
+ * up to two decimals) as you type. While you are not typing, the box shows `current` (the
+ * percentage the price really works out to, when no quick button already says it), so it never
+ * keeps a stale number after the price or dates change some other way.
+ */
+export function PercentInput({ onApply, current = null, disabled, label = 'Custom %' }) {
+  const [text, setText] = useState('');
+  const [typing, setTyping] = useState(false);
+  const change = (event) => {
+    const next = event.target.value.replace(/[^\d.]/g, '');
+    if (!/^\d{0,2}(\.\d{0,2})?$/.test(next)) return;
+    setText(next);
+    const percent = Number(next);
+    if (next !== '' && next !== '.' && percent > 0 && percent < 100) onApply(percent);
+  };
+  return (
+    <label className="inline-flex items-center gap-1.5 text-xs text-muted">
+      <span className="sr-only">{label}</span>
+      <span aria-hidden="true">Custom</span>
+      <span className="relative">
+        <input type="text" inputMode="decimal" disabled={disabled} value={typing ? text : current ?? ''} onFocus={() => { setText(current === null ? '' : String(current)); setTyping(true); }} onBlur={() => setTyping(false)} onChange={change} placeholder="0" aria-label={label} className="h-7 w-16 rounded-full border border-line bg-surface pl-3 pr-6 text-xs font-medium text-fg tabular-nums disabled:opacity-40" />
+        <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-xs text-muted">%</span>
+      </span>
+    </label>
   );
 }

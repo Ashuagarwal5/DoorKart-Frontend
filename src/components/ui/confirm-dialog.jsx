@@ -4,8 +4,10 @@ import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { TextArea } from '@/components/ui/field';
-import { Modal } from '@/components/ui/modal';
+import { Icon } from '@/components/ui/icons';
+import { Modal, ModalActions } from '@/components/ui/modal';
 import { getErrorMessage } from '@/services/api/api-error';
+import { cn } from '@/utils/cn';
 
 /** "Are you sure?" for actions that matter. The buttons lock while the request is running. */
 export function ConfirmDialog(props) {
@@ -38,7 +40,12 @@ function ConfirmBody({
 
   return (
     <div className="space-y-4">
-      <div className="space-y-2 text-sm text-fg">{children}</div>
+      <div className="flex gap-3">
+        <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-full', tone === 'danger' ? 'bg-danger-soft text-danger' : 'bg-primary-soft text-primary')}>
+          <Icon name={tone === 'danger' ? 'alert' : 'info'} />
+        </span>
+        <div className="min-w-0 space-y-2 break-words text-sm leading-relaxed text-fg">{children}</div>
+      </div>
       {noteLabel ? (
         <TextArea
           label={noteLabel}
@@ -54,7 +61,7 @@ function ConfirmBody({
           {error}
         </p>
       ) : null}
-      <div className="flex justify-end gap-2">
+      <ModalActions>
         <Button onClick={onClose} disabled={isBusy}>
           Not now
         </Button>
@@ -65,7 +72,7 @@ function ConfirmBody({
           onClick={confirm}>
           {confirmLabel}
         </Button>
-      </div>
+      </ModalActions>
     </div>
   );
 }

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
+import { buttonClass } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
 import { ActiveBadge } from '@/components/ui/status-badge';
 import { CategoryChip, productKindLabel, SkuTag, StockHealth } from '@/features/products/product-table';
@@ -143,15 +144,15 @@ function Details({ product }) {
 /** Everything about one product, read-only: all its pictures and details. */
 export function ProductViewDialog({ product, onClose }) {
   return (
-    <Modal open={product !== null} onClose={onClose} title={product?.name ?? 'Product'} wide className="!max-w-4xl">
+    <Modal open={product !== null} onClose={onClose} title={product?.name ?? 'Product'} wide="lg">
       {product ? (
         <div className="space-y-5">
           <div className="grid gap-6 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
             <Gallery key={product.id} product={product} />
             <Details product={product} />
           </div>
-          <div className="flex justify-end border-t border-line pt-4">
-            <Link href={`/products/${product.id}/edit`} className="inline-flex min-h-10 items-center rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-hover">
+          <div className="sticky -bottom-4 -mx-5 -mb-4 flex justify-end border-t border-line bg-surface px-5 py-3">
+            <Link href={`/products/${product.id}/edit`} className={buttonClass({ variant: 'primary', className: 'w-full sm:w-auto' })}>
               Edit product
             </Link>
           </div>

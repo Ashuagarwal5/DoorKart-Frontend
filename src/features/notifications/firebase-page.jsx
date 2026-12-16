@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Card, DetailRow } from '@/components/ui/card';
 import { CheckboxField, TextArea, TextField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
-import { QueryView } from '@/components/ui/states';
+import { QueryView, FormSkeleton } from '@/components/ui/states';
 import { useToast } from '@/components/ui/toast';
 import { useAdmin } from '@/features/auth/auth-context';
 import { useApiQuery } from '@/hooks/use-api-query';
@@ -39,7 +39,7 @@ export function FirebasePage() {
 
 function FirebaseSettings() {
   const query = useApiQuery('notification-provider', fetchProviderConfig);
-  return <QueryView query={query}>{(config) => <ProviderPanel config={config} onChanged={query.reload} />}</QueryView>;
+  return <QueryView query={query} skeleton={<FormSkeleton />}>{(config) => <ProviderPanel config={config} onChanged={query.reload} />}</QueryView>;
 }
 
 function ProviderPanel({ config, onChanged }) {

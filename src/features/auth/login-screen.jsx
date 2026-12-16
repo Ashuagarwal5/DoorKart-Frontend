@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { PasswordField, TextField } from '@/components/ui/field';
-import { FullScreenSpinner } from '@/components/ui/states';
+import { FormSkeleton } from '@/components/ui/states';
 import { useAuth } from '@/features/auth/auth-context';
 import { ApiError, describeApiError } from '@/services/api/api-error';
 
@@ -46,7 +46,13 @@ export function LoginScreen() {
   }, [state.status, router]);
 
   if (state.status === 'loading' || state.status === 'authenticated') {
-    return <FullScreenSpinner />;
+    return (
+      <div className="flex min-h-screen items-center justify-center px-4">
+        <div className="w-full max-w-sm">
+          <FormSkeleton fields={2} />
+        </div>
+      </div>
+    );
   }
 
   const submit = async (event) => {

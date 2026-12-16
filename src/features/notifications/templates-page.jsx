@@ -11,7 +11,7 @@ import { SearchInput } from '@/components/ui/search-input';
 import { SelectField, TextField } from '@/components/ui/field';
 import { Modal } from '@/components/ui/modal';
 import { PageHeader } from '@/components/ui/page-header';
-import { Pagination } from '@/components/ui/pagination';
+import { Pagination, DEFAULT_PAGE_SIZE } from '@/components/ui/pagination';
 import { EmptyState, QueryView } from '@/components/ui/states';
 import { useToast } from '@/components/ui/toast';
 import { useAdmin } from '@/features/auth/auth-context';
@@ -31,8 +31,8 @@ import { getErrorMessage } from '@/services/api/api-error';
 export function TemplatesPage() {
   const toast = useToast();
   const admin = useAdmin();
-  const [filters, setFilters] = useState({ search: '', eventKey: '', enabled: '', page: 1 });
-  const query = useApiQuery(JSON.stringify(filters), () => fetchTemplates({ ...filters, limit: 20 }));
+  const [filters, setFilters] = useState({ search: '', eventKey: '', enabled: '', page: 1, limit: DEFAULT_PAGE_SIZE });
+  const query = useApiQuery(JSON.stringify(filters), () => fetchTemplates({ ...filters }));
   const events = useApiQuery('notification-events', fetchNotificationEvents);
   const [toDelete, setToDelete] = useState(null);
   const [toTest, setToTest] = useState(null);
@@ -117,8 +117,7 @@ export function TemplatesPage() {
             <EmptyState title="No templates yet" message="Create a template and enable it to send notifications for an event." action={<Link href="/notifications/templates/new"><Button variant="primary">New template</Button></Link>} />
           ) : (
             <>
-              <DataTable caption="Notification templates" columns={columns} rows={data.items} getKey={(t) => t.id} />
-              <Pagination pagination={data.pagination} onPageChange={(page) => setFilters((old) => ({ ...old, page }))} />
+              <DataTable caption="Notification templates" columns={columns} rows={data.items} getKey={(t) => t.id} footer={<Pagination className="" pagination={data.pagination} onPageChange={(page) => setFilters((old) => ({ ...old, page }))} onLimitChange={(limit) => setFilters((old) => ({ ...old, limit, page: 1 }))} />} />
             </>
           )
         }

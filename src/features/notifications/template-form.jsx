@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { CheckboxField, SelectField, TextArea, TextField } from '@/components/ui/field';
-import { QueryView } from '@/components/ui/states';
+import { QueryView, FormSkeleton } from '@/components/ui/states';
 import { useToast } from '@/components/ui/toast';
 import { useApiQuery } from '@/hooks/use-api-query';
 import { ApiError, describeApiError, toApiError } from '@/services/api/api-error';
@@ -29,7 +29,7 @@ export function TemplateFormLoader({ template }) {
     ]);
     return { events, variables, targets };
   });
-  return <QueryView query={query}>{(meta) => <TemplateForm meta={meta} template={template} />}</QueryView>;
+  return <QueryView query={query} skeleton={<FormSkeleton />}>{(meta) => <TemplateForm meta={meta} template={template} />}</QueryView>;
 }
 
 const KEY_PATTERN = /^[a-z][a-z0-9_]{2,59}$/;

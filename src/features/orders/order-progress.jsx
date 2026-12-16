@@ -1,5 +1,6 @@
 import { ORDER_STATUS_LABEL } from '@/constants/status';
 import { cn } from '@/utils/cn';
+import { formatDateTime } from '@/utils/date';
 
 /** The normal journey of an order, left to right. Cancelled and failed orders leave it. */
 const STEPS = ['PLACED', 'CONFIRMED', 'PACKED', 'OUT_FOR_DELIVERY', 'DELIVERED'];
@@ -8,11 +9,13 @@ const STEPS = ['PLACED', 'CONFIRMED', 'PACKED', 'OUT_FOR_DELIVERY', 'DELIVERED']
  * Shows where an order is on its way to the customer. It only DRAWS the status the server
  * reports; what the admin may do next still comes from the server's allowed transitions.
  */
-export function OrderProgress({ status }) {
+export function OrderProgress({ status, history = [] }) {
+  // When a step happened more than once (a delivery sent out again), the latest time counts.
+  const reachedAt = Object.fromEntries(history.map((entry) => [entry.status, entry.createdAt]));
   if (status === 'CANCELLED') {
     return (
       <p role="status" className="rounded-lg bg-danger-soft px-4 py-3 text-sm font-medium text-danger">
-        This order was cancelled. Its stock went back on sale.
+        This order was closed before delivery.
       </p>
     );
   }
@@ -62,6 +65,9 @@ export function OrderProgress({ status }) {
                 )}>
                 {ORDER_STATUS_LABEL[step]}
               </span>
+              {(isDone || isCurrent) && reachedAt[step] ? (
+                <span className="mt-0.5 px-0.5 text-[10px] leading-tight text-muted sm:text-[11px]">{formatDateTime(reachedAt[step])}</span>
+              ) : null}
             </li>
           );
         })}

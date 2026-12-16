@@ -1,6 +1,7 @@
 import { describeMediaProblem } from '@/components/products/media-manager';
 import { describeApiError } from '@/services/api/api-error';
 import { MAX_PAISE, paiseToRupeeInput, parseRupeesToPaise } from '@/utils/money';
+import { parseLocalInput, toLocalInput } from '@/utils/sale';
 
 /**
  * Everything the product form knows about its data, apart from how it looks: the starting
@@ -21,14 +22,14 @@ export const STEPS = [
   { title: 'Media & contents', fields: ['images', 'comboComponents'] },
   {
     title: 'Pricing, stock & visibility',
-    fields: ['mrpPaise', 'sellingPricePaise', 'procurementCostPaise', 'gstRatePercent', 'hsnCode', 'stockQuantity', 'lowStockThreshold', 'allowBackorder', 'weightGrams', 'lengthMm', 'widthMm', 'heightMm'],
+    fields: ['mrpPaise', 'sellingPricePaise', 'salePricePaise', 'saleStartsAt', 'saleEndsAt', 'procurementCostPaise', 'gstRatePercent', 'hsnCode', 'stockQuantity', 'lowStockThreshold', 'allowBackorder', 'weightGrams', 'lengthMm', 'widthMm', 'heightMm'],
   },
 ];
 
 export const FIELD_LABELS = {
   name: 'Name', description: 'Description', categoryId: 'Category', sku: 'SKU', slug: 'Product URL', brand: 'Brand',
   images: 'Photos and videos', comboComponents: 'Combo contents',
-  mrpPaise: 'MRP', sellingPricePaise: 'Selling price', procurementCostPaise: 'Cost price', gstRatePercent: 'GST slab', hsnCode: 'HSN code',
+  mrpPaise: 'MRP', sellingPricePaise: 'Selling price', salePricePaise: 'Sale price', saleStartsAt: 'Sale start', saleEndsAt: 'Sale end', procurementCostPaise: 'Cost price', gstRatePercent: 'GST slab', hsnCode: 'HSN code',
   stockQuantity: 'Opening stock', lowStockThreshold: 'Low stock alert', allowBackorder: 'Out-of-stock behaviour',
   weightGrams: 'Weight', lengthMm: 'Length', widthMm: 'Width', heightMm: 'Height',
 };
@@ -70,6 +71,11 @@ export function initialValues(product) {
     sku: product?.sku ?? '',
     mrp: product ? paiseToRupeeInput(product.mrpPaise) : '',
     sellingPrice: product ? paiseToRupeeInput(product.sellingPricePaise) : '',
+    // An ended sale is history: it is not shown as running, and saving leaves it as it is.
+    saleOn: product?.salePricePaise != null && product.saleStatus !== 'ENDED',
+    salePrice: product?.salePricePaise == null ? '' : paiseToRupeeInput(product.salePricePaise),
+    saleStart: toLocalInput(product?.saleStartsAt),
+    saleEnd: toLocalInput(product?.saleEndsAt),
     costPrice: product?.procurementCostPaise == null ? '' : paiseToRupeeInput(product.procurementCostPaise),
     gstRate: numberInput(product?.gstRatePercent),
     hsnCode: product?.hsnCode ?? '',
@@ -102,7 +108,43 @@ export function pricingSummary(values) {
   const profitAfterGstPaise = profitPaise === null ? null : profitPaise - gstPaise;
   const marginPercent = profitPaise !== null && selling > 0 ? (profitPaise / selling) * 100 : null;
 
-  return { mrp, selling, cost, gstRate, priceValid, discountPercent, gstPaise, profitPaise, profitAfterGstPaise, marginPercent };
+
+  // A timed sale, once all of it is filled in and makes sense.
+  const salePaise = values.saleOn ? parseRupeesToPaise(values.salePrice) : null;
+  const saleStartsAt = values.saleOn ? parseLocalInput(values.saleStart) : null;
+  const saleEndsAt = values.saleOn ? parseLocalInput(values.saleEnd) : null;
+  const sale = priceValid && salePaise !== null && salePaise < selling && saleStartsAt && saleEndsAt && saleEndsAt > saleStartsAt
+    ? { pricePaise: salePaise, startsAt: saleStartsAt, endsAt: saleEndsAt, discountPercent: mrp > 0 ? Math.round(((mrp - salePaise) / mrp) * 100) : 0 }
+    : null;
+
+  return { mrp, selling, cost, gstRate, priceValid, discountPercent, gstPaise, profitPaise, profitAfterGstPaise, marginPercent, sale };
+}
+
+const MIN_SALE_MS = 5 * 60000;
+const MAX_SALE_MS = 366 * 86400000;
+
+/** Problems with a timed sale, by field. Empty when the sale is off or fine. */
+export function validateSale(values, pricing) {
+  const errors = {};
+  if (!values.saleOn) return errors;
+  const salePaise = parseRupeesToPaise(values.salePrice);
+  const start = parseLocalInput(values.saleStart);
+  const end = parseLocalInput(values.saleEnd);
+
+  if (salePaise === null || salePaise > MAX_PAISE) errors.salePricePaise = 'Enter the sale price in rupees, like 129.';
+  else if (salePaise === 0) errors.salePricePaise = 'The sale price must be above ₹0.';
+  else if (pricing.selling !== null && salePaise >= pricing.selling) errors.salePricePaise = 'The sale price must be lower than the selling price.';
+
+  if (!values.saleStart) errors.saleStartsAt = 'Choose when the sale starts.';
+  else if (!start) errors.saleStartsAt = 'That start time is not valid.';
+
+  if (!values.saleEnd) errors.saleEndsAt = 'Choose when the sale ends.';
+  else if (!end) errors.saleEndsAt = 'That end time is not valid.';
+  else if (end <= new Date()) errors.saleEndsAt = 'The sale end must be in the future.';
+  else if (start && end <= start) errors.saleEndsAt = 'The sale must end after it starts.';
+  else if (start && end - start < MIN_SALE_MS) errors.saleEndsAt = 'A sale must run for at least 5 minutes.';
+  else if (start && end - start > MAX_SALE_MS) errors.saleEndsAt = 'A sale can run for at most 366 days.';
+  return errors;
 }
 
 /**
@@ -131,6 +173,7 @@ export function validate(values, mode) {
   if (mrp !== null && selling !== null && !errors.mrpPaise && !errors.sellingPricePaise && selling > mrp) {
     errors.sellingPricePaise = 'The selling price cannot be higher than the MRP.';
   }
+  Object.assign(errors, validateSale(values, pricingSummary(values)));
   if (values.costPrice.trim() !== '' && (cost === null || cost > MAX_PAISE)) {
     errors.procurementCostPaise = 'Enter an amount in rupees, like 99 or 99.50, or leave it blank.';
   }
@@ -163,7 +206,7 @@ export function validate(values, mode) {
 /** The product as the form describes it, ready for the create endpoint. */
 export function toCreateInput(values) {
   const isCombo = values.kind === 'COMBO';
-  const { mrp, selling, cost, gstRate } = pricingSummary(values);
+  const { mrp, selling, cost, gstRate, sale } = pricingSummary(values);
   return {
     kind: values.kind,
     ...(isCombo ? { comboComponents: values.comboComponents.map(({ productId, quantity }) => ({ productId, quantity })) } : {}),
@@ -175,6 +218,9 @@ export function toCreateInput(values) {
     sku: values.sku.trim(),
     mrpPaise: mrp ?? 0,
     sellingPricePaise: selling ?? 0,
+    salePricePaise: sale ? sale.pricePaise : null,
+    saleStartsAt: sale ? sale.startsAt.toISOString() : null,
+    saleEndsAt: sale ? sale.endsAt.toISOString() : null,
     procurementCostPaise: cost,
     gstRatePercent: gstRate,
     hsnCode: values.hsnCode.trim() || null,
@@ -215,6 +261,12 @@ export function toUpdateInput(values, product) {
     // A combo has no stock settings of its own, so they are never sent for one.
     if (values.kind === 'COMBO' && (field === 'lowStockThreshold' || field === 'allowBackorder')) continue;
     if (next[field] !== start[field]) changes[field] = next[field];
+  }
+  // A sale is a price and both ends: if any part changed, all three are sent together.
+  if (['salePricePaise', 'saleStartsAt', 'saleEndsAt'].some((field) => next[field] !== start[field])) {
+    changes.salePricePaise = next.salePricePaise;
+    changes.saleStartsAt = next.saleStartsAt;
+    changes.saleEndsAt = next.saleEndsAt;
   }
   // The media list is only sent if it was edited, because sending it replaces the whole list.
   if (JSON.stringify(values.media) !== JSON.stringify(initialValues(product).media)) changes.images = next.images;

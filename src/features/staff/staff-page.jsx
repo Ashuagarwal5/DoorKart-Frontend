@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { DataTable } from '@/components/ui/data-table';
+import { PagedTable } from '@/components/ui/paged-table';
 import { PageHeader } from '@/components/ui/page-header';
 import { QueryView, TableSkeleton } from '@/components/ui/states';
 import { ActiveBadge } from '@/components/ui/status-badge';
@@ -135,7 +135,7 @@ function StaffList({ currentAdminId }) {
       />
 
       <QueryView query={query} skeleton={<TableSkeleton rows={3} />}>
-        {(data) => <DataTable caption="Staff logins" columns={columns} rows={data.items} getKey={(member) => member.id} />}
+        {(data) => <PagedTable caption="Staff logins" columns={columns} rows={data.items} getKey={(member) => member.id} />}
       </QueryView>
 
       <AddStaffDialog open={isAdding} onClose={() => setIsAdding(false)} onSaved={query.reload} />

@@ -12,6 +12,13 @@ export function DataTable({
   getKey,
   caption,
   rowClassName,
+  footer,
+  // The header row stays in view while the page scrolls: under the top bar, or under a page's own
+  // one-line filter bar ('below-bar'). Wide screens only, because narrower ones need the sideways
+  // scroll, which a sticky header cannot live inside.
+  stickyHeader = true,
+  // For a table that sits inside a panel: the panel already draws the card around it.
+  bare = false,
 }) {
   const [titleColumn, ...otherColumns] = columns;
   const detailColumns = otherColumns.filter((column) => !column.hideOnCard && column.key !== 'actions');
@@ -24,7 +31,7 @@ export function DataTable({
         {rows.map((row) => (
           <li
             key={getKey(row)}
-            className={cn('rounded-xl border border-line bg-surface p-4', rowClassName?.(row))}>
+            className={cn('rounded-2xl border border-line bg-surface p-4 shadow-sm', rowClassName?.(row))}>
             {titleColumn ? <div className="mb-2 font-medium text-fg">{titleColumn.cell(row)}</div> : null}
             <dl className="space-y-1.5">
               {detailColumns.map((column) => (
@@ -39,16 +46,17 @@ export function DataTable({
         ))}
       </ul>
 
-      <div role="region" aria-label={caption} tabIndex={0} className="hidden overflow-x-auto rounded-xl border border-line bg-surface shadow-sm md:block">
-        <table className="w-full min-w-max text-left text-sm">
+      <div className={cn('hidden md:block', bare ? 'border-t border-line' : 'rounded-2xl border border-line bg-surface shadow-sm')}>
+      <div role="region" aria-label={caption} tabIndex={0} className={cn('overflow-x-auto rounded-2xl', stickyHeader && 'xl:overflow-visible')}>
+        <table className="w-full text-left text-sm">
           <caption className="sr-only">{caption}</caption>
-          <thead className="border-b border-line bg-bg text-xs font-semibold uppercase tracking-wider text-muted">
+          <thead className="border-b border-line bg-tint text-xs uppercase tracking-wider text-muted">
             <tr>
               {columns.map((column) => (
                 <th
                   key={column.key}
                   scope="col"
-                  className={cn('whitespace-nowrap px-5 py-4 font-semibold', column.align === 'right' && 'text-right', column.className)}>
+                  className={cn('whitespace-nowrap px-3 py-3 font-semibold first:pl-5 last:pr-5', stickyHeader && 'xl:sticky xl:z-10 xl:bg-tint xl:shadow-sm xl:first:rounded-tl-2xl xl:last:rounded-tr-2xl', stickyHeader && (stickyHeader === 'below-bar' ? 'xl:top-30' : 'xl:top-16'), column.align === 'right' && 'text-right', column.className)}>
                   {column.header}
                 </th>
               ))}
@@ -60,7 +68,7 @@ export function DataTable({
                 {columns.map((column) => (
                   <td
                     key={column.key}
-                    className={cn('px-5 py-4 align-middle', column.key === 'actions' && 'table-actions', column.align === 'right' && 'tabular-nums', column.align === 'right' && 'text-right', column.className)}>
+                    className={cn('px-3 py-3.5 align-middle first:pl-5 last:pr-5', column.key === 'actions' && 'table-actions', column.align === 'right' && 'tabular-nums', column.align === 'right' && 'text-right', column.className)}>
                     {column.cell(row)}
                   </td>
                 ))}
@@ -69,6 +77,9 @@ export function DataTable({
           </tbody>
         </table>
       </div>
+      {footer ? <div className="border-t border-line px-5 py-3">{footer}</div> : null}
+      </div>
+      {footer ? <div className="mt-3 md:hidden">{footer}</div> : null}
     </>
   );
 }

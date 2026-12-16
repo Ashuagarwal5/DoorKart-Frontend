@@ -3,12 +3,12 @@ import { cn } from "@/utils/cn";
 export function Card({ title, action, children, className }) {
   return (
     <section
-      className={cn("rounded-xl border border-line bg-surface", className)}
+      className={cn("rounded-2xl border border-line bg-surface shadow-sm", className)}
     >
       {title || action ? (
-        <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+        <header className="flex items-center justify-between gap-3 rounded-t-2xl border-b border-line bg-tint px-4 py-3">
           {title ? (
-            <h2 className="text-sm font-semibold text-fg">{title}</h2>
+            <h2 className="text-[15px] font-bold text-fg">{title}</h2>
           ) : (
             <span />
           )}

@@ -9,8 +9,8 @@ import { SearchInput } from '@/components/ui/search-input';
 import { SelectField, TextField } from '@/components/ui/field';
 import { Modal } from '@/components/ui/modal';
 import { PageHeader } from '@/components/ui/page-header';
-import { Pagination } from '@/components/ui/pagination';
-import { EmptyState, QueryView } from '@/components/ui/states';
+import { Pagination, DEFAULT_PAGE_SIZE } from '@/components/ui/pagination';
+import { EmptyState, QueryView, TextSkeleton } from '@/components/ui/states';
 import { useToast } from '@/components/ui/toast';
 import { useApiQuery } from '@/hooks/use-api-query';
 import {
@@ -25,8 +25,8 @@ import { NotificationsNav } from './notifications-nav';
 import { getErrorMessage } from '@/services/api/api-error';
 
 export function HistoryPage() {
-  const [filters, setFilters] = useState({ search: '', status: '', eventKey: '', from: '', to: '', page: 1 });
-  const query = useApiQuery(JSON.stringify(filters), () => fetchNotificationHistory({ ...filters, limit: 25 }));
+  const [filters, setFilters] = useState({ search: '', status: '', eventKey: '', from: '', to: '', page: 1, limit: DEFAULT_PAGE_SIZE });
+  const query = useApiQuery(JSON.stringify(filters), () => fetchNotificationHistory({ ...filters }));
   const events = useApiQuery('notification-events', fetchNotificationEvents);
   const [openId, setOpenId] = useState(null);
 
@@ -78,8 +78,7 @@ export function HistoryPage() {
             <EmptyState title="No notifications match" message="Notifications appear here when events occur and templates are enabled." />
           ) : (
             <>
-              <DataTable caption="Notification history" columns={columns} rows={data.items} getKey={(n) => n.id} />
-              <Pagination pagination={data.pagination} onPageChange={(page) => setFilters((old) => ({ ...old, page }))} />
+              <DataTable caption="Notification history" columns={columns} rows={data.items} getKey={(n) => n.id} footer={<Pagination className="" pagination={data.pagination} onPageChange={(page) => setFilters((old) => ({ ...old, page }))} onLimitChange={(limit) => setFilters((old) => ({ ...old, limit, page: 1 }))} />} />
             </>
           )
         }
@@ -117,7 +116,7 @@ function DetailBody({ id, onChanged }) {
   }
 
   return (
-    <QueryView query={query}>
+    <QueryView query={query} skeleton={<TextSkeleton lines={8} />}>
       {(n) => (
         <div className="space-y-4 text-sm">
           <dl>

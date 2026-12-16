@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { CheckboxField, SelectField, TextArea, TextField } from '@/components/ui/field';
-import { QueryView } from '@/components/ui/states';
+import { QueryView, TextSkeleton } from '@/components/ui/states';
 import { useToast } from '@/components/ui/toast';
 import { useApiQuery } from '@/hooks/use-api-query';
 import { ApiError } from '@/services/api/api-error';
@@ -13,10 +13,11 @@ import { formatCurrency, paiseToRupeeInput, parseRupeesToPaise } from '@/utils/m
 import { formatDateTime } from '@/utils/date';
 import { RETURN_KIND_LABEL } from './return-labels';
 import { useReturnMutation } from './use-return-mutation';
+import { randomId } from '@/utils/random-id';
 
 export function OrderReturnsPanel({ orderId, orderUpdatedAt }) {
   const query = useApiQuery(`returns:${orderId}:${orderUpdatedAt}`, () => fetchOrderReturns(orderId));
-  return <Card title="Returns & refunds" className="print:hidden"><QueryView query={query}>{(data) => <>
+  return <Card title="Returns & refunds" className="print:hidden"><QueryView query={query} skeleton={<TextSkeleton />}>{(data) => data.order.orderStatus !== 'DELIVERED' && data.cases.length === 0 ? <p className="text-sm text-muted">Return/refund requests are available after delivery.</p> : <>
     <p className="mb-4 text-sm text-muted">Cash collection and delivery history stay unchanged. Refunds below are separate manual cash payouts.</p>
     <dl className="mb-4 grid gap-2 text-sm sm:grid-cols-2">{[
       ['Cash collected', data.summary.collectedPaise], ['Refunds completed', data.summary.completedRefundPaise], ['Approved, awaiting payout', data.summary.approvedAwaitingPaise], ['Available to approve', data.summary.remainingRefundablePaise], ['Net cash retained', data.summary.netCashRetainedPaise],
@@ -36,7 +37,7 @@ function CreateReturnForm({ data, onSaved }) {
   return <form className="mt-5 space-y-3 border-t border-line pt-4" onSubmit={(e) => { e.preventDefault(); void mutation.submit(() => {
     const paise = kind === 'RETURN_ONLY' ? 0 : parseRupeesToPaise(amount);
     if (paise === null || (kind !== 'RETURN_ONLY' && paise <= 0)) throw new ApiError('VALIDATION_ERROR', 'Enter a positive refund amount with at most two decimal places.');
-    return { clientRequestId: crypto.randomUUID(), orderId: data.order.id, kind, reason, requestedAmountPaise: paise, items: kind === 'REFUND_ONLY' ? [] : data.order.items.filter(i => Number(quantities[i.id] ?? 0) > 0).map(i => ({ orderItemId: i.id, quantity: Number(quantities[i.id]) })) };
+    return { clientRequestId: randomId(), orderId: data.order.id, kind, reason, requestedAmountPaise: paise, items: kind === 'REFUND_ONLY' ? [] : data.order.items.filter(i => Number(quantities[i.id] ?? 0) > 0).map(i => ({ orderItemId: i.id, quantity: Number(quantities[i.id]) })) };
   }); }}>
     <fieldset disabled={mutation.frozen} className="space-y-3">
       <SelectField label="Case type" value={kind} onChange={(e) => setKind(e.target.value)}>{Object.entries(RETURN_KIND_LABEL).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</SelectField>
@@ -73,7 +74,7 @@ function CaseActions({ row, reload }) {
   const [action,setAction] = useState(initialAction);
   const mutation = useReturnMutation((body) => returnAction(row.id,body), () => { toast.success('Case updated.'); reload(); });
   return <form className="mt-4 space-y-3 border-t border-line pt-3" onSubmit={(e) => { e.preventDefault(); void mutation.submit(() => {
-    const base = { requestId: crypto.randomUUID(), note };
+    const base = { requestId: randomId(), note };
     if (action === 'APPROVE') { const paise = row.kind === 'RETURN_ONLY' ? 0 : parseRupeesToPaise(amount); if (paise === null) throw new ApiError('VALIDATION_ERROR','Enter a valid amount in rupees.'); return { ...base, action, approvedAmountPaise: paise }; }
     if (action === 'RECEIVE') return { ...base, action, items: row.items.map(i => ({ itemId:i.id, receivedQuantity:i.quantity, sellableQuantity:Number(inspection[i.id]?.sellable ?? 0), conditionNote:inspection[i.id]?.condition || note, ...(i.components?.length ? {components:i.components.map(c=>({componentId:c.id,sellableQuantity:Number(inspection[c.id]?.sellable ?? 0),conditionNote:inspection[c.id]?.condition ?? ''}))} : {}) })) };
     if (action === 'COMPLETE') return { ...base, action, ...(row.kind === 'RETURN_ONLY' ? {} : { payoutReference:receipt }) };
@@ -97,7 +98,7 @@ function CaseActions({ row, reload }) {
 function RestockAction({ row, itemId, reload }) {
   const [note,setNote] = useState(''); const [confirm,setConfirm] = useState(false);
   const mutation = useReturnMutation((body) => returnAction(row.id,body),reload);
-  return <form className="mt-3 space-y-2" onSubmit={(e) => { e.preventDefault(); void mutation.submit(() => ({ requestId:crypto.randomUUID(),action:'RESTOCK',itemId,note })); }}>
+  return <form className="mt-3 space-y-2" onSubmit={(e) => { e.preventDefault(); void mutation.submit(() => ({ requestId:randomId(),action:'RESTOCK',itemId,note })); }}>
     <fieldset disabled={mutation.frozen} className="space-y-2"><TextField label="Restocking note" required minLength={3} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} /><CheckboxField label="Add these inspected sellable units to available stock once." required checked={confirm} onChange={(e) => setConfirm(e.target.checked)} /></fieldset>
     {mutation.error && <p role="alert" className="text-danger">{mutation.error}</p>}<Button type="submit" loading={mutation.busy}>{mutation.uncertain ? 'Retry same restock' : 'Restock sellable units'}</Button>
   </form>;

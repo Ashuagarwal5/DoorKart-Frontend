@@ -3,23 +3,53 @@
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { CheckboxField, SelectField, TextArea, TextField } from '@/components/ui/field';
-import { Modal } from '@/components/ui/modal';
+import { SelectField, TextArea, TextField } from '@/components/ui/field';
+import { Icon } from '@/components/ui/icons';
+import { Modal, ModalActions } from '@/components/ui/modal';
+import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/components/ui/toast';
 import { createCategory, updateCategory } from '@/services/api/admin-api';
 import { ApiError, describeApiError } from '@/services/api/api-error';
+import { buildTree, flattenTree, MAX_DEPTH, PATH_SEPARATOR, subtreeHeight } from '@/features/categories/category-tree';
+import { cn } from '@/utils/cn';
 
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-export function CategoryFormDialog({ open, category, categories, onClose, onSaved }) {
+export function CategoryFormDialog({ open, formKey = 0, category, defaultParentId, categories, onClose, onSaved }) {
   return (
-    <Modal open={open} onClose={onClose} title={category ? 'Edit category' : 'Add category'}>
-      <CategoryForm category={category} categories={categories} onClose={onClose} onSaved={onSaved} />
+    <Modal
+      open={open}
+      onClose={onClose}
+      wide
+      title={category ? 'Edit category' : defaultParentId ? 'Add subcategory' : 'Add category'}
+      description="Categories can sit inside each other, as deep as you need: Stationery › Colors › Wax Color.">
+      <CategoryForm key={formKey} category={category} defaultParentId={defaultParentId} categories={categories} onClose={onClose} onSaved={onSaved} />
     </Modal>
   );
 }
 
-function CategoryForm({ category, categories, onClose, onSaved }) {
+/** How the category's tile will look, so a wrong picture address is caught before saving. */
+function ImagePreview({ url }) {
+  const [failedUrl, setFailedUrl] = useState(null);
+  const usable = /^https?:\/\/\S+$/i.test(url) && failedUrl !== url;
+  return (
+    <div className="flex items-center gap-3">
+      <span className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line bg-bg text-muted">
+        {usable ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={url} alt="Category picture preview" onError={() => setFailedUrl(url)} className="h-full w-full object-cover" />
+        ) : (
+          <Icon name="image" />
+        )}
+      </span>
+      <p role="status" className={cn('text-xs', failedUrl === url && url ? 'text-warning' : 'text-muted')}>
+        {failedUrl === url && url ? 'This picture could not be loaded. Check the address.' : 'Preview of the picture customers see.'}
+      </p>
+    </div>
+  );
+}
+
+function CategoryForm({ category, defaultParentId, categories, onClose, onSaved }) {
   const toast = useToast();
   const [name, setName] = useState(category?.name ?? '');
   const [slug, setSlug] = useState(category?.slug ?? '');
@@ -27,12 +57,21 @@ function CategoryForm({ category, categories, onClose, onSaved }) {
   const [imageUrl, setImageUrl] = useState(category?.imageUrl ?? '');
   const [displayOrder, setDisplayOrder] = useState(String(category?.displayOrder ?? 0));
   const [isActive, setIsActive] = useState(category?.isActive ?? true);
-  const [parentId, setParentId] = useState(category?.parentId ?? '');
+  const [parentId, setParentId] = useState(category?.parentId ?? defaultParentId ?? '');
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
 
-  const submit = async (event) => {
+  // Where this category may go: anywhere except inside itself, and not so deep that its own subcategories pass the limit.
+  const nodes = flattenTree(buildTree(categories));
+  const self = category ? nodes.find((node) => node.category.id === category.id) : null;
+  const blocked = new Set(self ? flattenTree([self]).map((node) => node.category.id) : []);
+  const below = self ? subtreeHeight(self) : 1;
+  const parentNodes = nodes.filter((node) => !blocked.has(node.category.id) && node.depth + below <= MAX_DEPTH);
+  const chosenParent = nodes.find((node) => node.category.id === parentId) ?? null;
+  const resultPath = [...(chosenParent ? chosenParent.path : []), name.trim() || 'New category'];
+
+  const submit = async (event, addInside = false) => {
     event.preventDefault();
     if (isSaving) {
       return;
@@ -86,8 +125,11 @@ function CategoryForm({ category, categories, onClose, onSaved }) {
         await updateCategory(category.id, changes);
         toast.success('Category updated.');
       } else {
-        await createCategory({ ...next, slug: next.slug || undefined });
-        toast.success('Category created.');
+        const saved = await createCategory({ ...next, slug: next.slug || undefined });
+        toast.success(addInside ? `Created ${saved.name}. Add one inside it.` : 'Category created.');
+        onSaved(saved, { addInside });
+        if (!addInside) onClose();
+        return;
       }
       onSaved();
       onClose();
@@ -97,7 +139,7 @@ function CategoryForm({ category, categories, onClose, onSaved }) {
         setErrors(apiError.fieldErrors);
       } else if (apiError.code === 'DUPLICATE_SLUG') {
         setErrors({ slug: apiError.message });
-      } else if (['INVALID_PARENT', 'CATEGORY_TOO_DEEP', 'CATEGORY_HAS_CHILDREN', 'PARENT_INACTIVE'].includes(apiError.code)) {
+      } else if (['INVALID_PARENT', 'CATEGORY_TOO_DEEP', 'PARENT_INACTIVE'].includes(apiError.code)) {
         setErrors({ parentId: apiError.message });
       } else {
         setFormError(describeApiError(apiError));
@@ -113,28 +155,41 @@ function CategoryForm({ category, categories, onClose, onSaved }) {
           {formError}
         </p>
       ) : null}
+      <div className="grid gap-4 sm:grid-cols-2">
       <TextField label="Name" required autoFocus value={name} onChange={(e) => setName(e.target.value)} error={errors['name']} maxLength={100} disabled={isSaving} />
       <SelectField
-        label="Parent category"
-        hint={
-          category && category.childCount > 0
-            ? 'This category has subcategories, so it stays top-level.'
-            : 'Leave empty for a top-level category, or choose one to make this a subcategory (e.g. Toys › Puzzles).'
-        }
+        label="Inside category"
+        hint="Leave empty for a main category, or pick where this one should sit."
         value={parentId}
         onChange={(e) => setParentId(e.target.value)}
         error={errors['parentId']}
-        disabled={isSaving || (category !== null && category.childCount > 0)}>
-        <option value="">None (top-level)</option>
-        {categories
-          .filter((candidate) => candidate.parentId === null && candidate.id !== category?.id)
-          .map((candidate) => (
-            <option key={candidate.id} value={candidate.id}>
-              {candidate.name}
-              {candidate.isActive ? '' : ' (inactive)'}
-            </option>
-          ))}
+        disabled={isSaving}>
+        <option value="">None (main category)</option>
+        {parentNodes.map((node) => (
+          <option key={node.category.id} value={node.category.id}>
+            {node.path.join(PATH_SEPARATOR)}
+            {node.category.isActive ? '' : ' (inactive)'}
+          </option>
+        ))}
       </SelectField>
+      </div>
+      <div className="rounded-xl border border-line bg-bg px-4 py-3" aria-live="polite">
+        <p className="text-xs font-semibold uppercase tracking-[0.06em] text-muted">
+          Customers will see it as · Level {resultPath.length}
+        </p>
+        <ol className="mt-1.5 flex flex-wrap items-center gap-1.5 text-sm">
+          {resultPath.map((part, index) => (
+            <li key={index} className="flex items-center gap-1.5">
+              {index > 0 ? <Icon name="chevronRight" className="h-3.5 w-3.5 text-muted" /> : null}
+              <span className={cn('rounded-md px-2 py-0.5', index === resultPath.length - 1 ? 'bg-primary-soft font-semibold text-primary' : 'bg-surface text-fg')}>{part}</span>
+            </li>
+          ))}
+        </ol>
+        {category && self && self.children.length > 0 ? (
+          <p className="mt-2 text-xs text-muted">Its {flattenTree(self.children).length} subcategories move with it.</p>
+        ) : null}
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
       <TextField
         label="Slug"
         hint={category ? 'Used in the category’s web address.' : 'Optional. Leave blank to build it from the name.'}
@@ -144,8 +199,6 @@ function CategoryForm({ category, categories, onClose, onSaved }) {
         maxLength={100}
         disabled={isSaving}
       />
-      <TextArea label="Description" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} error={errors['description']} maxLength={500} disabled={isSaving} />
-      <TextField label="Image address" placeholder="https://…" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} error={errors['imageUrl']} disabled={isSaving} />
       <TextField
         label="Display order"
         inputMode="numeric"
@@ -155,21 +208,27 @@ function CategoryForm({ category, categories, onClose, onSaved }) {
         error={errors['displayOrder']}
         disabled={isSaving}
       />
-      <CheckboxField
-        label="Active"
-        hint="An inactive category, its subcategories and their products are hidden from customers."
-        checked={isActive}
-        onChange={(e) => setIsActive(e.target.checked)}
-        disabled={isSaving}
-      />
-      <div className="flex justify-end gap-2">
+      </div>
+      <TextArea label="Description" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} error={errors['description']} maxLength={500} disabled={isSaving} />
+      <TextField label="Image address" type="url" placeholder="https://…" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} error={errors['imageUrl']} disabled={isSaving} />
+      <ImagePreview url={imageUrl.trim()} />
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-4">
+        <p className="min-w-0 flex-1 text-xs text-muted">An inactive category, everything inside it and their products are hidden from customers.</p>
+        <Switch label="Active" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} disabled={isSaving} />
+      </div>
+      <ModalActions>
         <Button onClick={onClose} disabled={isSaving}>
           Cancel
         </Button>
+        {category ? null : (
+          <Button onClick={(event) => submit(event, true)} disabled={isSaving || resultPath.length >= MAX_DEPTH}>
+            Create and add inside it
+          </Button>
+        )}
         <Button type="submit" variant="primary" loading={isSaving}>
           {category ? 'Save changes' : 'Create category'}
         </Button>
-      </div>
+      </ModalActions>
     </form>
   );
 }

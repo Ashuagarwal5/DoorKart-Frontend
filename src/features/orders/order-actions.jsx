@@ -5,17 +5,38 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useToast } from '@/components/ui/toast';
+import { Icon } from '@/components/ui/icons';
+import { Tooltip } from '@/components/ui/tooltip';
 import { useAdmin } from '@/features/auth/auth-context';
-import { ORDER_ACTION, ORDER_ACTION_DONE } from '@/constants/status';
-import { changeOrderStatus, recordCashCollected, reopenDelivery } from '@/services/api/admin-api';
+import { orderAction, ORDER_ACTION_DONE } from '@/constants/status';
+import { changeOrderStatus, recordCashCollected, reopenDelivery, undoCashCollection } from '@/services/api/admin-api';
 import { formatCurrency } from '@/utils/money';
-import { ApiError, getErrorMessage } from '@/services/api/api-error';
+import { ApiError } from '@/services/api/api-error';
+import { cn } from '@/utils/cn';
 
 /**
  * What the admin is asked to confirm for each status change that matters. The text only
  * describes what the backend does; whether the change is allowed is decided by the server.
  */
 const CONFIRMATIONS = {
+  CONFIRMED: {
+    title: 'Confirm this order?',
+    tone: 'primary',
+    noteLabel: 'Note (optional)',
+    body: <p>The order is confirmed and moves on to packing.</p>,
+  },
+  PACKED: {
+    title: 'Mark this order as packed?',
+    tone: 'primary',
+    noteLabel: 'Note (optional)',
+    body: <p>Check that every item is in the parcel.</p>,
+  },
+  OUT_FOR_DELIVERY: {
+    title: 'Send this order out for delivery?',
+    tone: 'primary',
+    noteLabel: 'Note (optional)',
+    body: <p>The order is shown as on its way. It can no longer be cancelled unless the delivery fails.</p>,
+  },
   DELIVERED: {
     title: 'Mark this order as delivered?',
     tone: 'primary',
@@ -57,14 +78,46 @@ const CONFIRMATIONS = {
   },
 };
 
+/** Turning down a new order is the same cancellation, worded as the decision the shop is making. */
+const REJECTION = {
+  title: 'Reject this order?',
+  tone: 'danger',
+  noteLabel: 'Reason for rejecting (optional)',
+  body: (
+    <>
+      <p>The order is cancelled and the stock reserved for it goes back on sale.</p>
+      <p>
+        <strong>It cannot be undone.</strong>
+      </p>
+    </>
+  ),
+};
+
+const APPROVAL = { ...CONFIRMATIONS.CONFIRMED, title: 'Approve this order?' };
+
+/** Every change is confirmed first, so a stray click moves nothing. */
+function confirmationFor(from, to) {
+  if (from === 'PLACED' && to === 'CANCELLED') return REJECTION;
+  if (from === 'PLACED' && to === 'CONFIRMED') return APPROVAL;
+  return CONFIRMATIONS[to];
+}
+
+const ACTION_ICON = {
+  CONFIRMED: 'check',
+  PACKED: 'products',
+  OUT_FOR_DELIVERY: 'delivery',
+  DELIVERED: 'check',
+  CANCELLED: 'close',
+  DELIVERY_FAILED: 'alert',
+};
+
 /**
  * The buttons for moving an order along. They come straight from the server's
  * `allowedNextStatuses`: if the server does not list a status, there is no button for it.
  */
-export function OrderActions({ order, onChanged }) {
+export function OrderActions({ order, onChanged, compact = false, quiet = false }) {
   const toast = useToast();
   const [confirming, setConfirming] = useState(null);
-  const [busyStatus, setBusyStatus] = useState(null);
 
   /** Runs the change. A refusal (409) means the order moved on elsewhere, so refresh first. */
   const apply = async (status, note) => {
@@ -80,19 +133,14 @@ export function OrderActions({ order, onChanged }) {
     onChanged();
   };
 
-  const runDirect = async (status) => {
-    setBusyStatus(status);
-    try {
-      await apply(status, '');
-    } catch (error) {
-      toast.error(getErrorMessage(error));
-    } finally {
-      setBusyStatus(null);
-    }
-  };
+  const nextStatuses = order.allowedNextStatuses ?? [];
 
-  if (order.allowedNextStatuses.length === 0) {
-    return (
+  if (nextStatuses.length === 0) {
+    if (compact) return null;
+    // "quiet": the page already says what state the order is in, so only the way back is offered.
+    return quiet ? (
+      <ReopenDeliveryAction order={order} onChanged={onChanged} />
+    ) : (
       <div className="space-y-3">
         <p className="text-sm text-muted">
           This order is {order.orderStatus === 'DELIVERED' ? 'delivered' : 'cancelled'}, so its status can no longer change.
@@ -102,21 +150,29 @@ export function OrderActions({ order, onChanged }) {
     );
   }
 
-  const confirmation = confirming ? CONFIRMATIONS[confirming] : undefined;
+  const from = order.orderStatus;
+  const confirmation = confirming ? confirmationFor(from, confirming) : undefined;
 
   return (
     <>
-      <div className="flex flex-wrap gap-2">
-        {order.allowedNextStatuses.map((status) => (
-          <Button
-            key={status}
-            variant={ORDER_ACTION[status].variant}
-            loading={busyStatus === status}
-            disabled={busyStatus !== null && busyStatus !== status}
-            onClick={() => (CONFIRMATIONS[status] ? setConfirming(status) : void runDirect(status))}>
-            {ORDER_ACTION[status].label}
-          </Button>
-        ))}
+      <div className={compact ? 'flex flex-wrap justify-end gap-1.5 md:flex-nowrap' : 'flex flex-wrap gap-2'}>
+        {nextStatuses.map((status) => {
+          const action = orderAction(from, status);
+          const isNegative = status === 'CANCELLED' || status === 'DELIVERY_FAILED';
+          const button = (
+            <Button
+              key={status}
+              size={compact ? 'iconSm' : undefined}
+              variant={isNegative ? 'secondary' : 'primary'}
+              className={cn('gap-1.5 whitespace-nowrap', isNegative && '!text-danger')}
+              aria-label={compact ? `${action.label} ${order.orderNumber}` : undefined}
+              onClick={() => setConfirming(status)}>
+              <Icon name={ACTION_ICON[status]} className="h-4 w-4" />
+              {compact ? null : action.label}
+            </Button>
+          );
+          return compact ? <Tooltip key={status} label={action.label}>{button}</Tooltip> : button;
+        })}
       </div>
 
       <ConfirmDialog
@@ -124,7 +180,7 @@ export function OrderActions({ order, onChanged }) {
         title={confirmation?.title ?? ''}
         tone={confirmation?.tone}
         noteLabel={confirmation?.noteLabel}
-        confirmLabel={confirming ? ORDER_ACTION[confirming].label : ''}
+        confirmLabel={confirming ? orderAction(from, confirming).label : ''}
         onClose={() => setConfirming(null)}
         onConfirm={(note) => (confirming ? apply(confirming, note) : Promise.resolve())}>
         {confirmation?.body}
@@ -137,7 +193,7 @@ export function OrderActions({ order, onChanged }) {
  * "Mark cash collected" for a cash-on-delivery order. It is its own action and is never
  * implied by delivery. It shows only when the server says collection is possible.
  */
-export function CollectCashAction({ order, onChanged }) {
+export function CollectCashAction({ order, onChanged, compact = false }) {
   const toast = useToast();
   const [isOpen, setIsOpen] = useState(false);
 
@@ -147,9 +203,17 @@ export function CollectCashAction({ order, onChanged }) {
 
   return (
     <>
-      <Button variant="primary" onClick={() => setIsOpen(true)}>
-        Mark cash collected
-      </Button>
+      {compact ? (
+        <Tooltip label="Mark cash collected">
+          <Button variant="primary" size="iconSm" aria-label={`Mark cash collected for ${order.orderNumber}`} onClick={() => setIsOpen(true)}>
+            <Icon name="rupee" className="h-4 w-4" />
+          </Button>
+        </Tooltip>
+      ) : (
+        <Button variant="primary" onClick={() => setIsOpen(true)}>
+          Mark cash collected
+        </Button>
+      )}
       <ConfirmDialog
         open={isOpen}
         title="Record cash collection?"
@@ -178,6 +242,51 @@ export function CollectCashAction({ order, onChanged }) {
 }
 
 /**
+ * Correction for cash marked collected by mistake. Super admins only; the server also refuses it
+ * once a return case exists. A reason is required and is kept in the payment history.
+ */
+export function UndoCashAction({ order, onChanged }) {
+  const admin = useAdmin();
+  const toast = useToast();
+  const [isOpen, setIsOpen] = useState(false);
+
+  if (admin.role !== 'SUPER_ADMIN' || order.paymentStatus !== 'COLLECTED') {
+    return null;
+  }
+
+  return (
+    <>
+      <Button onClick={() => setIsOpen(true)}>Marked collected by mistake?</Button>
+      <ConfirmDialog
+        open={isOpen}
+        title="Undo cash collection?"
+        tone="danger"
+        confirmLabel="Undo collection"
+        noteLabel="Reason (required)"
+        minNoteLength={5}
+        onClose={() => setIsOpen(false)}
+        onConfirm={async (reason) => {
+          try {
+            await undoCashCollection(order.id, reason);
+          } catch (error) {
+            if (error instanceof ApiError && error.status === 409) {
+              onChanged();
+            }
+            throw error;
+          }
+          toast.success('Cash collection undone. The payment is pending again.');
+          onChanged();
+        }}>
+        <p>
+          The payment for {order.orderNumber} goes back to <strong>Pending</strong>. The customer may already have been
+          sent a payment notification.
+        </p>
+      </ConfirmDialog>
+    </>
+  );
+}
+
+/**
  * Correction for an order marked delivered by mistake. Super admins only, and only while the
  * cash is not recorded as collected; the server also refuses it once a return case exists.
  * A reason is required: it is the only record of why a delivered order was changed.
@@ -192,15 +301,17 @@ function ReopenDeliveryAction({ order, onChanged }) {
   }
   if (order.paymentStatus !== 'PENDING') {
     return (
-      <p className="text-xs text-muted">
-        The cash is already recorded as collected, so this delivery can no longer be reopened.
+      <p className="max-w-60 text-right text-xs text-muted">
+        Cash is recorded as collected, so this delivery can no longer be reopened.
       </p>
     );
   }
 
   return (
     <>
-      <Button onClick={() => setIsOpen(true)}>Marked delivered by mistake?</Button>
+      <Button variant="ghost" onClick={() => setIsOpen(true)} className="gap-2 text-muted hover:text-danger">
+        <Icon name="returns" className="h-4 w-4" /> Delivered by mistake? Reopen
+      </Button>
       <ConfirmDialog
         open={isOpen}
         title="Reopen this delivery?"

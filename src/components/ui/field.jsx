@@ -1,7 +1,8 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { Children, useId, useState } from 'react';
 
+import { Combobox } from '@/components/ui/combobox';
 import { Icon } from '@/components/ui/icons';
 import { cn } from '@/utils/cn';
 
@@ -110,21 +111,34 @@ export function TextArea({
   );
 }
 
+/** The text of an <option>, which may be written in several pieces. */
+const textOf = (node) => [node].flat(Infinity).filter((part) => typeof part === 'string' || typeof part === 'number').join('');
+
+/**
+ * A searchable dropdown written like a <select>: <option> children, and `onChange` receives an
+ * event-shaped `{ target: { value } }`.
+ */
 export function SelectField({
-  label, hint, error, fieldClassName, required, children, ...rest
+  label, hint, error, fieldClassName, required, children, value, onChange, disabled, name,
 }) {
+  const options = Children.toArray(children).map((option) => ({
+    value: String(option.props.value ?? textOf(option.props.children)),
+    label: textOf(option.props.children),
+  }));
   return (
     <FieldShell label={label} hint={hint} error={error} required={required} className={fieldClassName}>
       {({ id, describedBy }) => (
-        <select
+        <Combobox
           id={id}
+          name={name}
+          value={value}
+          options={options}
+          disabled={disabled}
           required={required}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={describedBy}
-          className={cn(controlClass(error), 'min-h-10')}
-          {...rest}>
-          {children}
-        </select>
+          invalid={Boolean(error)}
+          describedBy={describedBy}
+          onChange={(next) => onChange({ target: { value: next, name } })}
+        />
       )}
     </FieldShell>
   );

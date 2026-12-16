@@ -6,7 +6,7 @@ import { fetchDashboard, fetchProducts } from '@/services/api/admin-api';
 
 const REFRESH_MS = 60_000;
 
-const EMPTY = { newOrders: 0, products: null, lowStock: null };
+const EMPTY = { newOrders: 0, products: null, lowStock: null, openReturns: 0 };
 
 /**
  * The live numbers the sidebar shows: orders waiting to be confirmed, the catalogue size
@@ -34,6 +34,7 @@ export function useSidebarStats(refreshKey) {
               newOrders: dashboard.ordersByStatus.PLACED,
               products: all.pagination.total,
               lowStock: dashboard.lowStockCount,
+              openReturns: dashboard.openReturns ?? 0,
             });
           }
         },

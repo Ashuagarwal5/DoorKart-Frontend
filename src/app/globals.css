@@ -6,15 +6,16 @@
  * can change in one place. The palette follows the DoorKart logo: blue as the main colour, orange as the accent.
  */
 @theme {
-  --color-bg: #f5f7fb;
+  --color-bg: #f5f6fa;
+  --color-tint: #f3f2ff;
   --color-surface: #ffffff;
-  --color-line: #e1e6f0;
-  --color-fg: #0f1b33;
-  --color-muted: #55627a;
+  --color-line: #e4e6ef;
+  --color-fg: #131722;
+  --color-muted: #565d70;
 
-  --color-primary: #0b57c9;
-  --color-primary-hover: #0a46a3;
-  --color-primary-soft: #dce9fb;
+  --color-primary: #0837a8;
+  --color-primary-hover: #062c87;
+  --color-primary-soft: #dde8ff;
   --color-on-primary: #ffffff;
 
   --color-accent: #ea580c;
@@ -28,12 +29,32 @@
   --color-info: #1d4ed8;
   --color-info-soft: #dbeafe;
 
-  --font-sans:
-    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: var(--font-app), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+
+  /* One step lighter than Tailwind's own, so headings and figures do not shout. */
+  --font-weight-medium: 450;
+  --font-weight-semibold: 500;
+  --font-weight-bold: 600;
+
+  /* Crisp, nearly square corners. Pills stay round through rounded-full. */
+  --radius-md: 0.1875rem;
+  --radius-lg: 0.25rem;
+  --radius-xl: 0.375rem;
+  --radius-2xl: 0.5rem;
 }
 
 html {
   color-scheme: light;
+}
+
+@page {
+  margin: 12mm;
+}
+
+@media print {
+  body {
+    background: #fff !important;
+  }
 }
 
 body {
@@ -61,7 +82,7 @@ dialog::backdrop {
   align-items: center;
   justify-content: center;
   border: 1px solid var(--color-line);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-lg);
   padding: 0.375rem 0.75rem;
   font-size: 0.75rem;
   font-weight: 600;
@@ -75,10 +96,24 @@ dialog::backdrop {
 /* Tab contents and loading tables must not anchor the viewport to bottom actions. */
 #main-content { overflow-anchor: none; }
 
-/* Form fields show focus with a darker border instead of an outline ring. */
+/* Form fields show focus with a darker border only, with no ring or glow. */
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
   outline: none;
   border-color: var(--color-primary);
+  box-shadow: none;
+}
+
+/* Dialogs rise in gently; on phones they sit at the bottom like a sheet. */
+dialog[open] {
+  animation: dialog-in 0.18s ease-out;
+}
+
+@keyframes dialog-in {
+  from { opacity: 0; transform: translateY(12px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog[open] { animation: none; }
 }

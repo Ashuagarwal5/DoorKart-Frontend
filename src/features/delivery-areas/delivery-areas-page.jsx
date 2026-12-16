@@ -4,7 +4,7 @@ import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { DataTable } from '@/components/ui/data-table';
+import { PagedTable } from '@/components/ui/paged-table';
 import { PageHeader } from '@/components/ui/page-header';
 import { EmptyState, QueryView } from '@/components/ui/states';
 import { ActiveBadge } from '@/components/ui/status-badge';
@@ -104,7 +104,7 @@ export function DeliveryAreasPage() {
             />
           ) : null
         }>
-        {(areas) => <DataTable caption="Delivery areas" columns={columns} rows={areas} getKey={(area) => area.id} />}
+        {(areas) => <PagedTable caption="Delivery areas" columns={columns} rows={areas} getKey={(area) => area.id} />}
       </QueryView>
 
       <DeliveryAreaFormDialog
