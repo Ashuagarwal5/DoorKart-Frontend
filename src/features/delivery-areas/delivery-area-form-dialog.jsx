@@ -3,16 +3,18 @@
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { CheckboxField, TextField } from '@/components/ui/field';
-import { Modal } from '@/components/ui/modal';
+import { TextField } from '@/components/ui/field';
+import { Icon } from '@/components/ui/icons';
+import { Modal, ModalActions } from '@/components/ui/modal';
+import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/components/ui/toast';
 import { createDeliveryArea, updateDeliveryArea } from '@/services/api/admin-api';
 import { ApiError, describeApiError } from '@/services/api/api-error';
-import { MAX_PAISE, paiseToRupeeInput, parseRupeesToPaise } from '@/utils/money';
+import { MAX_PAISE, formatCurrency, paiseToRupeeInput, parseRupeesToPaise } from '@/utils/money';
 
 export function DeliveryAreaFormDialog({ open, area, onClose, onSaved }) {
   return (
-    <Modal open={open} onClose={onClose} title={area ? 'Edit delivery area' : 'Add delivery area'}>
+    <Modal open={open} onClose={onClose} wide title={area ? 'Edit delivery area' : 'Add delivery area'} description={area ? area.name : 'Customers pick an active area at checkout.'}>
       <DeliveryAreaForm area={area} onClose={onClose} onSaved={onSaved} />
     </Modal>
   );
@@ -28,6 +30,23 @@ function parseOptionalAmount(text) {
   }
   const paise = parseRupeesToPaise(text);
   return paise === null || paise > MAX_PAISE ? { ok: false } : { ok: true, paise };
+}
+
+/** The rules as a customer would meet them, from what is typed so far. Null until the charge is valid. */
+function describeRules(charge, minimum, freeAbove) {
+  const chargePaise = parseRupeesToPaise(charge);
+  const minimumResult = parseOptionalAmount(minimum);
+  const freeResult = parseOptionalAmount(freeAbove);
+  if (chargePaise === null || !minimumResult.ok || !freeResult.ok) return null;
+  const parts = [
+    chargePaise === 0
+      ? 'Delivery is always free.'
+      : freeResult.paise === null
+        ? `Delivery costs ${formatCurrency(chargePaise)} on every order.`
+        : `Delivery costs ${formatCurrency(chargePaise)}, free on orders of ${formatCurrency(freeResult.paise)} or more.`,
+    minimumResult.paise === null ? 'No minimum order.' : `Orders below ${formatCurrency(minimumResult.paise)} are not accepted.`,
+  ];
+  return parts.join(' ');
 }
 
 function DeliveryAreaForm({ area, onClose, onSaved }) {
@@ -121,6 +140,8 @@ function DeliveryAreaForm({ area, onClose, onSaved }) {
     }
   };
 
+  const rules = describeRules(charge, minimum, freeAbove);
+
   return (
     <form onSubmit={submit} noValidate className="space-y-4">
       {formError ? (
@@ -128,53 +149,69 @@ function DeliveryAreaForm({ area, onClose, onSaved }) {
           {formError}
         </p>
       ) : null}
-      <TextField label="Area name" required autoFocus value={name} onChange={(e) => setName(e.target.value)} error={errors['name']} maxLength={100} disabled={isSaving} />
-      <TextField label="Pincode" inputMode="numeric" hint="Optional." value={pincode} onChange={(e) => setPincode(e.target.value)} error={errors['pincode']} maxLength={6} disabled={isSaving} />
-      <TextField
-        label="Delivery charge (₹)"
-        required
-        inputMode="decimal"
-        value={charge}
-        onChange={(e) => setCharge(e.target.value)}
-        error={errors['deliveryChargePaise']}
-        disabled={isSaving}
-      />
-      <TextField
-        label="Minimum order (₹)"
-        inputMode="decimal"
-        hint="Optional. Orders below this amount are not accepted for this area. Blank means no minimum."
-        value={minimum}
-        onChange={(e) => setMinimum(e.target.value)}
-        error={errors['minimumOrderPaise']}
-        disabled={isSaving}
-      />
-      <TextField
-        label="Free delivery above (₹)"
-        inputMode="decimal"
-        hint="Optional. Orders at or above this amount get free delivery. Blank means delivery is always charged."
-        value={freeAbove}
-        onChange={(e) => setFreeAbove(e.target.value)}
-        error={errors['freeDeliveryThresholdPaise']}
-        disabled={isSaving}
-      />
-      <CheckboxField
-        label="Active"
-        hint="Customers can only order for active areas."
-        checked={isActive}
-        onChange={(e) => setIsActive(e.target.checked)}
-        disabled={isSaving}
-      />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <TextField label="Area name" required autoFocus value={name} onChange={(e) => setName(e.target.value)} error={errors['name']} maxLength={100} disabled={isSaving} />
+        <TextField label="Pincode" inputMode="numeric" hint="Optional. 6 digits." value={pincode} onChange={(e) => setPincode(e.target.value)} error={errors['pincode']} maxLength={6} disabled={isSaving} />
+      </div>
+
+      <fieldset className="rounded-xl border border-line p-4">
+        <legend className="px-1 text-xs font-semibold uppercase tracking-[0.06em] text-muted">Charges</legend>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <TextField
+            label="Delivery charge (₹)"
+            required
+            inputMode="decimal"
+            placeholder="e.g. 30"
+            hint="0 means always free."
+            value={charge}
+            onChange={(e) => setCharge(e.target.value)}
+            error={errors['deliveryChargePaise']}
+            disabled={isSaving}
+          />
+          <TextField
+            label="Free delivery from (₹)"
+            inputMode="decimal"
+            placeholder="Never"
+            hint="Optional. Blank: always charged."
+            value={freeAbove}
+            onChange={(e) => setFreeAbove(e.target.value)}
+            error={errors['freeDeliveryThresholdPaise']}
+            disabled={isSaving}
+          />
+          <TextField
+            label="Minimum order (₹)"
+            inputMode="decimal"
+            placeholder="None"
+            hint="Optional. Blank: no minimum."
+            value={minimum}
+            onChange={(e) => setMinimum(e.target.value)}
+            error={errors['minimumOrderPaise']}
+            disabled={isSaving}
+          />
+        </div>
+        {rules ? (
+          <p className="mt-3 flex items-start gap-2 rounded-lg bg-tint px-3 py-2 text-xs text-fg">
+            <Icon name="info" className="mt-0.5 h-3.5 w-3.5 text-primary" />
+            <span>{rules}</span>
+          </p>
+        ) : null}
+      </fieldset>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line px-4 py-3">
+        <Switch label="Active" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} disabled={isSaving} />
+        <span className="text-xs text-muted">Customers can only order for active areas.</span>
+      </div>
       {area ? (
         <p className="text-xs text-muted">Changed charges apply to new orders. Orders already placed keep the charge they were given.</p>
       ) : null}
-      <div className="flex justify-end gap-2">
+      <ModalActions>
         <Button onClick={onClose} disabled={isSaving}>
           Cancel
         </Button>
         <Button type="submit" variant="primary" loading={isSaving}>
           {area ? 'Save changes' : 'Create area'}
         </Button>
-      </div>
+      </ModalActions>
     </form>
   );
 }

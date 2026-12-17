@@ -9,8 +9,8 @@ import { Icon } from '@/components/ui/icons';
 import { PageHeader } from '@/components/ui/page-header';
 import { Pagination, toPageSize } from '@/components/ui/pagination';
 import { SearchInput } from '@/components/ui/search-input';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Dropdown } from '@/components/ui/dropdown';
-import { TextField } from '@/components/ui/field';
 import { Tooltip } from '@/components/ui/tooltip';
 import { EmptyState, QueryView, TableSkeleton } from '@/components/ui/states';
 import { OrderStatusBadge, PaymentStatusBadge } from '@/components/ui/status-badge';
@@ -30,7 +30,7 @@ const PAYMENT_FILTERS = PAYMENT_STATUSES.filter((status) => status !== 'REFUNDED
 /** Cancelled orders split by who closed them. These have no tab of their own. */
 const CLOSED_BY = { rejected: 'Rejected', customer: 'Cancelled by customer', shop: 'Cancelled by admin' };
 /** Orders that have a return or refund case, by where the case stands. */
-const RETURN_FILTERS = { any: 'Any return or refund', REQUESTED: 'Needs review', APPROVED: 'Refund to pay', COMPLETED: 'Refunded', REJECTED: 'Rejected' };
+const RETURN_FILTERS = { any: 'Any return or refund', REQUESTED: 'Return needs review', APPROVED: 'Return in progress', COMPLETED: 'Return completed', REJECTED: 'Return rejected' };
 const ADDRESS_FILTERS = [
   { key: 'area', label: 'Area', list: 'areas', any: 'Any area' },
   { key: 'city', label: 'City', list: 'cities', any: 'Any city' },
@@ -280,8 +280,8 @@ export function OrdersPage() {
               );
             })}
           </div>
-          <TextField label="From" type="date" fieldClassName="w-40" value={filters.from ?? ''} max={filters.to} onChange={(event) => url.set({ from: event.target.value })} />
-          <TextField label="To" type="date" fieldClassName="w-40" value={filters.to ?? ''} min={filters.from} onChange={(event) => url.set({ to: event.target.value })} />
+          <DatePicker label="From" labelStyle="filter" className="w-44" value={filters.from ?? ''} max={filters.to} onChange={(from) => url.set({ from })} />
+          <DatePicker label="To" labelStyle="filter" className="w-44" value={filters.to ?? ''} min={filters.from} onChange={(to) => url.set({ to })} />
         </div>
 
         {activeChips.length > 0 ? (

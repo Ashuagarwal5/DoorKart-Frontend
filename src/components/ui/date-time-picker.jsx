@@ -4,22 +4,12 @@ import { useEffect, useId, useRef, useState } from 'react';
 
 import { FieldShell, controlClass } from '@/components/ui/field';
 import { Icon } from '@/components/ui/icons';
+import { MonthCalendar } from '@/components/ui/month-calendar';
 import { cn } from '@/utils/cn';
 import { parseLocalInput, toLocalInput } from '@/utils/sale';
 
-const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const shown = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-const startOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
-const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-
-/** The 6 weeks (42 days) a month grid shows, starting on the Sunday on or before the 1st. */
-function monthGrid(year, month) {
-  const first = new Date(year, month, 1);
-  const start = new Date(year, month, 1 - first.getDay());
-  return Array.from({ length: 42 }, (_, index) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + index));
-}
 
 const HOURS = Array.from({ length: 12 }, (_, index) => index + 1);
 const MINUTES = Array.from({ length: 60 }, (_, index) => index);
@@ -59,6 +49,7 @@ export function DateTimePicker({ label, value, onChange, min, max, error, hint, 
   const own = useId();
   const root = useRef(null);
   const [open, setOpen] = useState(false);
+  const [alignRight, setAlignRight] = useState(false);
   const date = parseLocalInput(value);
   const minDate = min ? parseLocalInput(min) : null;
   const maxDate = max ? parseLocalInput(max) : null;
@@ -77,13 +68,12 @@ export function DateTimePicker({ label, value, onChange, min, max, error, hint, 
   const openPicker = () => {
     const base = date ?? clamp(today, minDate, maxDate);
     setView({ year: base.getFullYear(), month: base.getMonth() });
+    // Open towards the side with room, so the card never runs off the screen's right edge.
+    const box = root.current?.getBoundingClientRect();
+    setAlignRight(Boolean(box && box.left + 312 > window.innerWidth - 8));
     setOpen(true);
   };
   const commit = (next) => onChange(toLocalInput(clamp(next, minDate, maxDate)));
-  const moveMonth = (delta) => setView((current) => {
-    const next = new Date(current.year, current.month + delta, 1);
-    return { year: next.getFullYear(), month: next.getMonth() };
-  });
 
   const pickDay = (day) => {
     // Keep the time already chosen; the first pick starts at 9:00 am.
@@ -100,8 +90,6 @@ export function DateTimePicker({ label, value, onChange, min, max, error, hint, 
     commit(new Date(base.getFullYear(), base.getMonth(), base.getDate(), hours, minute ?? base.getMinutes()));
   };
 
-  const dayDisabled = (day) => (minDate && day < startOfDay(minDate)) || (maxDate && day > maxDate);
-  const grid = monthGrid(view.year, view.month);
 
   return (
     <FieldShell label={label} required={required} error={error} hint={hint}>
@@ -122,40 +110,8 @@ export function DateTimePicker({ label, value, onChange, min, max, error, hint, 
           </button>
 
           {open ? (
-            <div id={own + '-card'} role="dialog" aria-label={label} className="absolute left-0 top-full z-30 mt-1.5 w-[19.5rem] max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-surface p-3 shadow-lg">
-              <div className="flex items-center justify-between">
-                <button type="button" aria-label="Previous month" onClick={() => moveMonth(-1)} className="flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-bg hover:text-fg"><Icon name="chevronLeft" className="h-4 w-4" /></button>
-                <p className="text-sm font-semibold text-fg" aria-live="polite">{MONTHS[view.month]} {view.year}</p>
-                <button type="button" aria-label="Next month" onClick={() => moveMonth(1)} className="flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-bg hover:text-fg"><Icon name="chevronRight" className="h-4 w-4" /></button>
-              </div>
-
-              <div className="mt-2 grid grid-cols-7 text-center text-[11px] font-medium text-muted">
-                {WEEKDAYS.map((weekday) => <span key={weekday} className="py-1">{weekday}</span>)}
-              </div>
-              <div className="grid grid-cols-7 gap-y-0.5">
-                {grid.map((day) => {
-                  const inMonth = day.getMonth() === view.month;
-                  const isSelected = date && sameDay(day, date);
-                  const isToday = sameDay(day, today);
-                  const blocked = dayDisabled(day);
-                  return (
-                    <button
-                      key={day.toISOString()}
-                      type="button"
-                      disabled={blocked}
-                      aria-label={day.toDateString()}
-                      aria-pressed={isSelected || undefined}
-                      onClick={() => pickDay(day)}
-                      className={cn(
-                        'mx-auto flex h-9 w-9 items-center justify-center rounded-full text-sm tabular-nums transition-colors',
-                        isSelected ? 'bg-primary font-semibold text-on-primary' : blocked ? 'cursor-not-allowed text-muted/40 line-through decoration-transparent' : inMonth ? 'text-fg hover:bg-primary-soft' : 'text-muted hover:bg-bg',
-                        isToday && !isSelected && 'font-semibold text-primary ring-1 ring-primary/40'
-                      )}>
-                      {day.getDate()}
-                    </button>
-                  );
-                })}
-              </div>
+            <div id={own + '-card'} role="dialog" aria-label={label} className={cn('absolute top-full z-30 mt-1.5 w-[19.5rem] max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-surface p-3 shadow-lg', alignRight ? 'right-0' : 'left-0')}>
+              <MonthCalendar view={view} onView={setView} selected={date} min={minDate} max={maxDate} onPick={pickDay} />
 
               <div className="mt-3 border-t border-line pt-3">
                 <p className="mb-1.5 text-[11px] font-medium text-muted">Time <span className="font-normal">(scroll each column)</span></p>

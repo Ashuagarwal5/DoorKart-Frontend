@@ -9,7 +9,7 @@ const TONES = {
 };
 
 /** A headline count that is also a filter: press it to show just those. */
-export function StatCard({ label, value, icon, tone = 'primary', active, loading, onClick }) {
+export function StatCard({ label, value, icon, tone = 'primary', active, loading, onClick, className }) {
   return (
     <button
       type="button"
@@ -17,7 +17,8 @@ export function StatCard({ label, value, icon, tone = 'primary', active, loading
       onClick={onClick}
       className={cn(
         'flex items-center gap-3 rounded-2xl border bg-surface p-3 text-left shadow-sm transition hover:shadow-md sm:p-4',
-        active ? 'border-primary ring-1 ring-primary' : 'border-line'
+        active ? 'border-primary ring-1 ring-primary' : 'border-line',
+        className
       )}>
       <span className={cn('hidden h-12 w-12 shrink-0 items-center justify-center rounded-xl sm:flex', TONES[tone])}>
         <Icon name={icon} />

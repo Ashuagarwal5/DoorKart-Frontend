@@ -1,6 +1,6 @@
 'use client';
 
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 
 import { PageHeader } from '@/components/ui/page-header';
 import { QueryView, FormSkeleton } from '@/components/ui/states';
@@ -10,11 +10,12 @@ import { NotificationsNav } from './notifications-nav';
 import { TemplateFormLoader } from './template-form';
 
 export function NewTemplatePage() {
+  const event = useSearchParams().get('event') ?? undefined;
   return (
     <>
       <PageHeader title="New template" backHref="/notifications/templates" backLabel="Templates" />
       <NotificationsNav />
-      <TemplateFormLoader />
+      <TemplateFormLoader initialEventKey={event} />
     </>
   );
 }

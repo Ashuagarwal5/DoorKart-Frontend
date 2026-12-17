@@ -1,24 +1,44 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Dropdown } from '@/components/ui/dropdown';
+import { Icon } from '@/components/ui/icons';
 import { PagedTable } from '@/components/ui/paged-table';
 import { PageHeader } from '@/components/ui/page-header';
-import { QueryView, TableSkeleton } from '@/components/ui/states';
+import { SearchInput } from '@/components/ui/search-input';
+import { StatCard } from '@/components/ui/stat-card';
+import { EmptyState, QueryView, TableSkeleton } from '@/components/ui/states';
 import { ActiveBadge } from '@/components/ui/status-badge';
 import { useToast } from '@/components/ui/toast';
+import { Tooltip } from '@/components/ui/tooltip';
 import { useAdmin } from '@/features/auth/auth-context';
-import { AddStaffDialog, ResetPasswordDialog } from '@/features/staff/staff-dialogs';
+import { AddStaffDialog, ResetPasswordDialog, ROLE_INFO } from '@/features/staff/staff-dialogs';
 import { useApiQuery } from '@/hooks/use-api-query';
-import { fetchStaff, updateStaff } from '@/services/api/admin-api';
-import { formatDateTime } from '@/utils/date';
+import { useNow } from '@/hooks/use-now';
 import { getErrorMessage } from '@/services/api/api-error';
+import { fetchStaff, updateStaff } from '@/services/api/admin-api';
+import { cn } from '@/utils/cn';
+import { formatDate, formatDateTime } from '@/utils/date';
+import { timeAgo } from '@/utils/customer';
 
-const ROLE_LABEL = { SUPER_ADMIN: 'Super admin', ADMIN: 'Admin' };
+const ROLE_OPTIONS = [
+  { value: 'all', label: 'All roles' },
+  { value: 'SUPER_ADMIN', label: 'Super admin' },
+  { value: 'ADMIN', label: 'Admin' },
+];
+const STATUS_OPTIONS = [
+  { value: 'all', label: 'All statuses' },
+  { value: 'active', label: 'Active' },
+  { value: 'inactive', label: 'Inactive' },
+];
+const ACTION = 'flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-line bg-surface transition-colors disabled:opacity-50';
+const initials = (name) => name.trim().split(/\s+/).slice(0, 2).map((part) => part.charAt(0)).join('').toUpperCase() || '?';
+const optionLabel = (options, value) => options.find((option) => option.value === value)?.label;
 
 /** Staff logins for the admin panel. Super admins only; the server enforces this too. */
 export function StaffPage() {
@@ -27,10 +47,8 @@ export function StaffPage() {
   if (admin.role !== 'SUPER_ADMIN') {
     return (
       <>
-        <PageHeader title="Staff" description="Logins for the people who run the shop." />
-        <Card title="Staff logins">
-          <p className="text-sm text-muted">Only a super admin can manage staff logins.</p>
-        </Card>
+        <PageHeader title="Staff & access" description="Logins for the people who run the shop." />
+        <EmptyState icon="staff" title="Super admins only" message="Only a super admin can add, change or deactivate staff logins." />
       </>
     );
   }
@@ -40,16 +58,22 @@ export function StaffPage() {
 function StaffList({ currentAdminId }) {
   const toast = useToast();
   const query = useApiQuery('staff', fetchStaff);
+  const now = useNow(true, 60_000);
   const [isAdding, setIsAdding] = useState(false);
   const [resetting, setResetting] = useState(null);
   const [deactivating, setDeactivating] = useState(null);
+  const [changingRole, setChangingRole] = useState(null);
   const [busyId, setBusyId] = useState(null);
+  const [search, setSearch] = useState('');
+  const [searchResetKey, setSearchResetKey] = useState(0);
+  const [role, setRole] = useState('all');
+  const [status, setStatus] = useState('all');
 
-  const change = async (member, input, done) => {
+  const activate = async (member) => {
     setBusyId(member.id);
     try {
-      await updateStaff(member.id, input);
-      toast.success(done);
+      await updateStaff(member.id, { isActive: true });
+      toast.success(`${member.name} can sign in again.`);
       query.reload();
     } catch (error) {
       toast.error(getErrorMessage(error));
@@ -58,88 +82,200 @@ function StaffList({ currentAdminId }) {
     }
   };
 
+  const all = query.status === 'success' ? query.data.items : [];
+  const count = (test) => (query.status === 'success' ? all.filter(test).length : undefined);
+  const term = search.trim().toLowerCase();
+  const chips = [
+    term && { label: `Search: ${search.trim()}`, clear: () => { setSearch(''); setSearchResetKey((key) => key + 1); } },
+    role !== 'all' && { label: optionLabel(ROLE_OPTIONS, role), clear: () => setRole('all') },
+    status !== 'all' && { label: optionLabel(STATUS_OPTIONS, status), clear: () => setStatus('all') },
+  ].filter(Boolean);
+  const clearFilters = () => {
+    setSearch('');
+    setSearchResetKey((key) => key + 1);
+    setRole('all');
+    setStatus('all');
+  };
+  const matches = (member) =>
+    (role === 'all' || member.role === role) &&
+    (status === 'all' || member.isActive === (status === 'active')) &&
+    (!term || member.name.toLowerCase().includes(term) || member.email.toLowerCase().includes(term));
+
   const columns = [
     {
       key: 'name',
-      header: 'Name',
+      header: 'Staff member',
       cell: (member) => (
-        <div>
-          <span className="font-medium text-fg">{member.name}</span>
-          {member.id === currentAdminId ? (
-            <span className="ml-2">
-              <Badge tone="info">You</Badge>
-            </span>
-          ) : null}
-          <span className="block text-xs text-muted">{member.email}</span>
+        <div className="flex items-center gap-3">
+          <span aria-hidden="true" className={cn('hidden h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-bold md:flex', member.isActive ? 'bg-primary-soft text-primary' : 'bg-bg text-muted')}>
+            {initials(member.name)}
+          </span>
+          <div className="min-w-0">
+            <p className="flex flex-wrap items-center gap-2">
+              <span className="break-words font-semibold text-fg">{member.name}</span>
+              {member.id === currentAdminId ? <Badge tone="info">You</Badge> : null}
+            </p>
+            <p className="break-all text-xs font-normal text-muted">{member.email}</p>
+          </div>
         </div>
       ),
     },
-    { key: 'role', header: 'Role', cell: (member) => ROLE_LABEL[member.role] },
+    {
+      key: 'role',
+      header: 'Role',
+      cell: (member) =>
+        member.role === 'SUPER_ADMIN' ? (
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-sm font-medium text-primary">
+            <Icon name="staff" className="h-4 w-4" /> Super admin
+          </span>
+        ) : (
+          <span className="whitespace-nowrap text-sm text-fg">Admin</span>
+        ),
+    },
     { key: 'status', header: 'Status', cell: (member) => <ActiveBadge isActive={member.isActive} /> },
     {
       key: 'last',
       header: 'Last sign-in',
-      cell: (member) => (member.lastLoginAt ? formatDateTime(member.lastLoginAt) : 'Never'),
+      cell: (member) =>
+        member.lastLoginAt ? (
+          <div className="whitespace-nowrap" title={formatDateTime(member.lastLoginAt)}>
+            <p className="text-fg">{timeAgo(member.lastLoginAt, now)}</p>
+            <p className="text-xs text-muted">{formatDateTime(member.lastLoginAt)}</p>
+          </div>
+        ) : (
+          <span className="text-muted">Never</span>
+        ),
     },
+    { key: 'added', header: 'Added', className: 'hidden xl:table-cell', cell: (member) => <span className="whitespace-nowrap text-xs text-muted">{formatDate(member.createdAt)}</span> },
     {
       key: 'actions',
       header: 'Actions',
       align: 'right',
       cell: (member) =>
         member.id === currentAdminId ? (
-          <span className="text-xs text-muted">Use My profile</span>
+          <Link href="/profile" className="text-xs font-semibold text-primary hover:underline">Edit in My profile</Link>
         ) : (
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button size="sm" onClick={() => setResetting(member)}>
-              Reset password
-            </Button>
-            <Button
-              size="sm"
-              loading={busyId === member.id}
-              onClick={() =>
-                change(
-                  member,
-                  { role: member.role === 'ADMIN' ? 'SUPER_ADMIN' : 'ADMIN' },
-                  `${member.name} is now ${member.role === 'ADMIN' ? 'a super admin' : 'an admin'}.`
-                )
-              }>
-              {member.role === 'ADMIN' ? 'Make super admin' : 'Make admin'}
-            </Button>
+          <div className="flex justify-end gap-1.5 md:!flex-nowrap">
+            <Tooltip label="Reset password">
+              <button type="button" aria-label={`Reset password for ${member.name}`} onClick={() => setResetting(member)} className={cn(ACTION, 'text-muted hover:bg-bg hover:text-fg')}>
+                <Icon name="key" className="h-[18px] w-[18px]" />
+              </button>
+            </Tooltip>
+            <Tooltip label={member.role === 'ADMIN' ? 'Make super admin' : 'Make admin'}>
+              <button type="button" aria-label={`${member.role === 'ADMIN' ? 'Make super admin' : 'Make admin'}: ${member.name}`} disabled={busyId === member.id}
+                onClick={() => setChangingRole(member)} className={cn(ACTION, 'text-primary hover:bg-primary-soft')}>
+                <Icon name="staff" className="h-[18px] w-[18px]" />
+              </button>
+            </Tooltip>
             {member.isActive ? (
-              <Button size="sm" onClick={() => setDeactivating(member)}>
-                Deactivate
-              </Button>
+              <Tooltip label="Deactivate">
+                <button type="button" aria-label={`Deactivate ${member.name}`} onClick={() => setDeactivating(member)} className={cn(ACTION, 'text-danger hover:bg-danger-soft')}>
+                  <Icon name="power" className="h-[18px] w-[18px]" />
+                </button>
+              </Tooltip>
             ) : (
-              <Button
-                size="sm"
-                loading={busyId === member.id}
-                onClick={() => change(member, { isActive: true }, `${member.name} can sign in again.`)}>
-                Activate
-              </Button>
+              <Tooltip label="Activate">
+                <button type="button" aria-label={`Activate ${member.name}`} disabled={busyId === member.id} onClick={() => activate(member)} className={cn(ACTION, 'text-success hover:bg-success-soft')}>
+                  <Icon name="power" className={cn('h-[18px] w-[18px]', busyId === member.id && 'animate-pulse')} />
+                </button>
+              </Tooltip>
             )}
           </div>
         ),
     },
   ];
 
+  const promoting = changingRole?.role === 'ADMIN';
+
   return (
     <>
       <PageHeader
-        title="Staff"
+        title="Staff & access"
         description="Logins for the people who run the shop. Deactivating a login signs that person out at once."
         actions={
           <Button variant="primary" onClick={() => setIsAdding(true)}>
-            Add staff login
+            <Icon name="plus" className="h-4 w-4" /> Add staff login
           </Button>
         }
       />
 
+      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatCard label="All logins" icon="customers" value={count(() => true)} loading={query.status === 'loading'} active={chips.length === 0} onClick={clearFilters} />
+        <StatCard label="Super admins" icon="staff" value={count((member) => member.role === 'SUPER_ADMIN')} loading={query.status === 'loading'} active={role === 'SUPER_ADMIN'} onClick={() => setRole('SUPER_ADMIN')} />
+        <StatCard label="Admins" icon="customers" tone="success" value={count((member) => member.role === 'ADMIN')} loading={query.status === 'loading'} active={role === 'ADMIN'} onClick={() => setRole('ADMIN')} />
+        <StatCard label="Inactive" icon="eyeOff" tone="neutral" value={count((member) => !member.isActive)} loading={query.status === 'loading'} active={status === 'inactive'} onClick={() => setStatus('inactive')} />
+      </div>
+
+      <div className="mb-4 rounded-2xl border border-line bg-surface p-3 shadow-sm">
+        <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="sm:col-span-2">
+            <span aria-hidden="true" className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.06em] text-muted">Search</span>
+            <SearchInput key={searchResetKey} label="Search staff" placeholder="Name or email" defaultValue={search} onSearch={setSearch} className="!max-w-none" />
+          </div>
+          <Dropdown label="Role" value={role} options={ROLE_OPTIONS} onChange={setRole} />
+          <Dropdown label="Status" value={status} options={STATUS_OPTIONS} onChange={setStatus} />
+        </div>
+        {chips.length > 0 ? (
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+            <span className="text-xs text-muted">Showing:</span>
+            {chips.map((chip) => (
+              <button key={chip.label} type="button" onClick={chip.clear} aria-label={`Remove filter ${chip.label}`} className="inline-flex items-center gap-1.5 rounded-full bg-primary-soft px-2.5 py-1 text-xs font-medium text-primary hover:bg-primary/15">
+                {chip.label}
+                <Icon name="close" className="h-3 w-3" />
+              </button>
+            ))}
+            <Button variant="ghost" onClick={clearFilters}>Clear all</Button>
+          </div>
+        ) : null}
+      </div>
+
       <QueryView query={query} skeleton={<TableSkeleton rows={3} />}>
-        {(data) => <PagedTable caption="Staff logins" columns={columns} rows={data.items} getKey={(member) => member.id} />}
+        {(data) => {
+          const rows = data.items.filter(matches);
+          return rows.length === 0 ? (
+            <EmptyState icon="staff" title="No staff match" message="Try a different name, email or filter." action={<Button onClick={clearFilters}>Clear filters</Button>} />
+          ) : (
+            <PagedTable caption="Staff logins" columns={columns} rows={rows} getKey={(member) => member.id} rowClassName={(member) => (member.isActive ? undefined : 'bg-bg/60')} />
+          );
+        }}
       </QueryView>
+
+      <section aria-label="What each role can do" className="mt-4 grid gap-3 md:grid-cols-2">
+        {Object.entries(ROLE_INFO).map(([key, info]) => (
+          <div key={key} className="flex items-start gap-3 rounded-2xl border border-line bg-surface p-3 shadow-sm">
+            <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-lg', key === 'SUPER_ADMIN' ? 'bg-primary-soft text-primary' : 'bg-success-soft text-success')}>
+              <Icon name={key === 'SUPER_ADMIN' ? 'staff' : 'customers'} className="h-[18px] w-[18px]" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-fg">{info.label}</p>
+              <p className="text-xs text-muted">{info.description}</p>
+            </div>
+          </div>
+        ))}
+      </section>
 
       <AddStaffDialog open={isAdding} onClose={() => setIsAdding(false)} onSaved={query.reload} />
       <ResetPasswordDialog staff={resetting} onClose={() => setResetting(null)} />
+
+      <ConfirmDialog
+        open={changingRole !== null}
+        title={promoting ? 'Make this person a super admin?' : 'Make this person an admin?'}
+        confirmLabel={promoting ? 'Make super admin' : 'Make admin'}
+        tone={promoting ? 'danger' : 'primary'}
+        onClose={() => setChangingRole(null)}
+        onConfirm={async () => {
+          if (!changingRole) return;
+          await updateStaff(changingRole.id, { role: promoting ? 'SUPER_ADMIN' : 'ADMIN' });
+          toast.success(`${changingRole.name} is now ${promoting ? 'a super admin' : 'an admin'}.`);
+          query.reload();
+        }}>
+        <p>
+          <strong>{changingRole?.name}</strong>{' '}
+          {promoting
+            ? 'will be able to manage staff logins, store settings and the Firebase connection.'
+            : 'will keep running orders, products and stock, but can no longer manage staff logins or store settings.'}
+        </p>
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={deactivating !== null}

@@ -5,3 +5,5 @@ export const createReturn = (body) => apiRequest('/returns', { method: 'POST', b
 export const returnAction = (id, body) => apiRequest(`/returns/${encodeURIComponent(id)}/actions`, { method: 'POST', body });
 export const fetchReconciliation = (from, to) => apiRequest('/returns/reconciliation', { query: { from, to } });
 export const fetchReturnsSummary = (signal) => apiRequest('/returns/summary', { signal });
+/** Pickups planned for one shop day (YYYY-MM-DD, today when left out), with how many are overdue or unplanned. */
+export const fetchReturnPickups = (date, signal) => apiRequest('/returns/pickups', { query: { date }, signal });

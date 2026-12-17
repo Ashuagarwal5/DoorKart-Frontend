@@ -1,11 +1,13 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { CheckboxField, SelectField, TextArea, TextField } from '@/components/ui/field';
+import { SelectField, TextArea, TextField } from '@/components/ui/field';
+import { Icon } from '@/components/ui/icons';
+import { Switch } from '@/components/ui/switch';
 import { QueryView, FormSkeleton } from '@/components/ui/states';
 import { useToast } from '@/components/ui/toast';
 import { useApiQuery } from '@/hooks/use-api-query';
@@ -19,8 +21,13 @@ import {
   updateTemplate,
 } from '@/services/api/notifications-api';
 
+import { EventPicker } from './event-picker';
+import { PhonePreview } from './phone-preview';
+import { TEMPLATE_SUGGESTIONS } from './template-suggestions';
+
 /** Loads the registries the form needs, then renders it. */
-export function TemplateFormLoader({ template }) {
+/** `initialEventKey` pre-picks the event for a new template, e.g. when opened from the events list. */
+export function TemplateFormLoader({ template, initialEventKey }) {
   const query = useApiQuery('notification-template-meta', async () => {
     const [events, variables, targets] = await Promise.all([
       fetchNotificationEvents(),
@@ -29,7 +36,7 @@ export function TemplateFormLoader({ template }) {
     ]);
     return { events, variables, targets };
   });
-  return <QueryView query={query} skeleton={<FormSkeleton />}>{(meta) => <TemplateForm meta={meta} template={template} />}</QueryView>;
+  return <QueryView query={query} skeleton={<FormSkeleton />}>{(meta) => <TemplateForm meta={meta} template={template} initialEventKey={initialEventKey} />}</QueryView>;
 }
 
 const KEY_PATTERN = /^[a-z][a-z0-9_]{2,59}$/;
@@ -48,22 +55,27 @@ function parseMetadata(text) {
   return Object.keys(entries).length === 0 ? null : entries;
 }
 
-function TemplateForm({ meta, template }) {
+function TemplateForm({ meta, template, initialEventKey }) {
   const router = useRouter();
   const toast = useToast();
   const isEdit = template !== undefined;
+  const startEvent = isEdit ? undefined : meta.events.find((candidate) => candidate.key === initialEventKey) ?? meta.events[0];
+  // A new template for an event with nothing enabled starts switched on, so it sends once saved.
+  const startEnabled = startEvent ? !startEvent.templates.some((candidate) => candidate.isEnabled) : false;
 
   const [form, setForm] = useState({
-    key: template?.key ?? '',
-    name: template?.name ?? '',
-    eventKey: template?.eventKey ?? meta.events[0]?.key ?? '',
+    key: template?.key ?? (startEvent ? slugify(startEvent.name) : ''),
+    name: template?.name ?? startEvent?.name ?? '',
+    eventKey: template?.eventKey ?? startEvent?.key ?? '',
     title: template?.title ?? '',
     body: template?.body ?? '',
     imageUrl: template?.imageUrl ?? '',
     targetScreen: template?.targetScreen ?? '',
     metadata: metadataToText(template?.metadata ?? null),
-    isEnabled: template?.isEnabled ?? false,
+    isEnabled: template?.isEnabled ?? startEnabled,
   });
+  const [nameEdited, setNameEdited] = useState(false);
+  const eventLabelId = useId();
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -76,6 +88,23 @@ function TemplateForm({ meta, template }) {
   const allowed = new Set(event?.variables ?? []);
   const variables = meta.variables.filter((variable) => allowed.has(variable.key));
   const groups = [...new Set(variables.map((variable) => variable.group))];
+  const suggestion = TEMPLATE_SUGGESTIONS[form.eventKey];
+  const useSuggestion = () => setForm((old) => ({ ...old, title: suggestion.title, body: suggestion.body }));
+
+  /** A new template follows the event: its name (until typed over) and whether it starts on. */
+  const changeEvent = (eventKey) => {
+    const next = meta.events.find((candidate) => candidate.key === eventKey);
+    setForm((old) => {
+      const name = isEdit || nameEdited || !next ? old.name : next.name;
+      return {
+        ...old,
+        eventKey,
+        name,
+        key: isEdit || keyEdited ? old.key : slugify(name),
+        isEnabled: isEdit || !next ? old.isEnabled : !next.templates.some((candidate) => candidate.isEnabled),
+      };
+    });
+  };
 
   // Live preview: rendered by the server with sample data, exactly as customers will see it.
   useEffect(() => {
@@ -162,7 +191,6 @@ function TemplateForm({ meta, template }) {
   const titleLimit = preview?.limits.title ?? 65;
   const bodyLimit = preview?.limits.body ?? 240;
   const activeOther = event?.templates.find((candidate) => candidate.isEnabled && candidate.id !== template?.id);
-  const eventGroups = [...new Set(meta.events.map((candidate) => candidate.group))];
   const counter = (length, limit) => (
     <span className={length > limit ? 'text-danger' : 'text-muted'}>{length} / {limit} visible characters</span>
   );
@@ -182,6 +210,7 @@ function TemplateForm({ meta, template }) {
               hint="Only staff see this."
               onChange={(e) => {
                 const name = e.target.value;
+                setNameEdited(true);
                 setForm((old) => ({
                   ...old,
                   name,
@@ -205,24 +234,23 @@ function TemplateForm({ meta, template }) {
             />
           </div>
           <div className="mt-4">
-            <SelectField
-              label="Business event"
-              value={form.eventKey}
-              onChange={(e) => setForm({ ...form, eventKey: e.target.value })}
-              hint={event?.description}>
-              {eventGroups.map((group) => (
-                <optgroup key={group} label={group}>
-                  {meta.events.filter((candidate) => candidate.group === group).map((candidate) => (
-                    <option key={candidate.key} value={candidate.key}>{candidate.name}</option>
-                  ))}
-                </optgroup>
-              ))}
-            </SelectField>
+            <EventPicker events={meta.events} value={form.eventKey} onChange={changeEvent} currentTemplateId={template?.id} labelId={eventLabelId} />
           </div>
         </Card>
 
         <Card title="2 · What the customer reads">
           <div className="space-y-4">
+            {suggestion ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-tint px-3 py-2">
+                <p className="flex items-center gap-2 text-sm text-fg">
+                  <Icon name="bulb" className="h-4 w-4 text-primary" />
+                  {form.title || form.body ? 'Suggested wording is available for this event.' : 'Start from suggested wording for this event, then edit it.'}
+                </p>
+                <Button size="sm" variant={form.title || form.body ? 'secondary' : 'primary'} onClick={useSuggestion}>
+                  {form.title || form.body ? 'Replace with suggestion' : 'Use suggested wording'}
+                </Button>
+              </div>
+            ) : null}
             <div className="space-y-1">
               <TextField
                 name="title"
@@ -230,7 +258,7 @@ function TemplateForm({ meta, template }) {
                 required
                 value={form.title}
                 maxLength={200}
-                placeholder="Order Delivered!"
+                placeholder={suggestion?.title ?? 'Order delivered!'}
                 error={errors['title']}
                 onFocus={() => setFocused('title')}
                 onChange={(e) => setForm({ ...form, title: e.target.value })}
@@ -245,12 +273,18 @@ function TemplateForm({ meta, template }) {
                 rows={4}
                 value={form.body}
                 maxLength={600}
-                placeholder="Dear {username}, your order {order_number} has been delivered."
+                placeholder={suggestion?.body ?? 'Hi {username}, your order {order_number} has been delivered.'}
                 error={errors['body']}
                 onFocus={() => setFocused('body')}
                 onChange={(e) => setForm({ ...form, body: e.target.value })}
               />
               <p className="text-xs">{counter(bodyLength, bodyLimit)}</p>
+              {/\n/.test(form.body) ? (
+                <p className="flex items-start gap-1.5 text-xs text-muted">
+                  <Icon name="info" className="mt-0.5 h-3.5 w-3.5" />
+                  <span>Line breaks are kept, up to one blank line in a row. A collapsed push shows the first line; the customer sees the rest when they expand it or open the inbox.</span>
+                </p>
+              ) : null}
             </div>
             <div className="rounded-lg border border-line bg-bg p-3">
               <p className="mb-2 text-xs font-medium text-muted">
@@ -298,16 +332,17 @@ function TemplateForm({ meta, template }) {
         </Card>
 
         <Card title="4 · Turn it on">
-          <CheckboxField
-            label="Enabled: send this notification when the event happens"
-            hint={
-              activeOther
-                ? `“${activeOther.name}” is currently enabled for this event and will be switched off.`
-                : 'Only one template per event can be enabled.'
-            }
-            checked={form.isEnabled}
-            onChange={(e) => setForm({ ...form, isEnabled: e.target.checked })}
-          />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-fg">Send this notification when the event happens</p>
+              <p className={activeOther && form.isEnabled ? 'text-xs text-warning' : 'text-xs text-muted'}>
+                {activeOther
+                  ? `“${activeOther.name}” is enabled for this event now. Turning this on switches that one off.`
+                  : 'Only one template per event can be on. Leave it off to save a draft.'}
+              </p>
+            </div>
+            <Switch label={form.isEnabled ? 'On' : 'Off (draft)'} checked={form.isEnabled} onChange={(e) => setForm({ ...form, isEnabled: e.target.checked })} />
+          </div>
         </Card>
 
         {formError ? <p role="alert" className="rounded-lg border border-danger p-3 text-sm text-danger">{formError}</p> : null}
@@ -318,7 +353,7 @@ function TemplateForm({ meta, template }) {
         </div>
       </div>
 
-      <aside className="space-y-4 lg:sticky lg:top-4">
+      <aside className="space-y-4 lg:sticky lg:top-20">
         <Card title="Live preview">
           <div className="space-y-4">
             {preview && preview.problems.length > 0 ? (
@@ -326,20 +361,12 @@ function TemplateForm({ meta, template }) {
                 {preview.problems.map((problem, index) => <li key={index}>{problem.message}</li>)}
               </ul>
             ) : null}
-            <PreviewBubble
-              heading="On the lock screen"
-              title={preview?.rendered.pushTitle}
-              body={preview?.rendered.pushBody}
-              storeName="DoorKart"
+            <PhonePreview
+              rendered={preview?.rendered}
+              imageUrl={form.imageUrl.trim()}
+              opensLabel={meta.targets.find((target) => target.key === (form.targetScreen || event?.defaultTarget))?.label}
             />
-            <PreviewBubble
-              heading="In the app inbox"
-              title={preview?.rendered.title}
-              body={preview?.rendered.body}
-            />
-            <p className="text-xs text-muted">
-              Sample customer and order. Email, mobile and address appear in the inbox but are replaced by generic words in the push.
-            </p>
+            <p className="text-xs text-muted">Filled with a sample customer and order, exactly as the server would send it.</p>
           </div>
         </Card>
       </aside>
@@ -350,25 +377,6 @@ function TemplateForm({ meta, template }) {
 function slugify(value) {
   const slug = value.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60);
   return /^[a-z]/.test(slug) ? slug : slug ? `t_${slug}`.slice(0, 60) : '';
-}
-
-function PreviewBubble({
-  heading, title, body, storeName,
-}) {
-  return (
-    <div>
-      <p className="mb-1.5 text-xs font-medium text-muted">{heading}</p>
-      <div className="rounded-2xl border border-line bg-bg p-3 shadow-sm">
-        {storeName ? <p className="mb-1 text-[11px] uppercase tracking-wide text-muted">{storeName} · now</p> : null}
-        <p className={title ? 'text-sm font-semibold text-fg' : 'text-sm font-semibold text-muted/60'}>
-          {title || 'Your title appears here'}
-        </p>
-        <p className={body ? 'mt-0.5 break-words text-sm text-fg' : 'mt-0.5 text-sm text-muted/60'}>
-          {body || 'Your message appears here'}
-        </p>
-      </div>
-    </div>
-  );
 }
 
 function VariablePicker({
@@ -400,17 +408,21 @@ function VariablePicker({
                   key={variable.key}
                   type="button"
                   title={`{${variable.key}} — ${variable.description} Example: ${variable.sample}`}
-                  className="rounded-full border border-line bg-surface px-2.5 py-1 text-xs hover:border-primary hover:text-primary"
+                  className="group inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-left text-xs hover:border-primary hover:bg-primary-soft/40"
                   onClick={() => onPick(variable.key)}>
-                  {variable.label}
-                  {variable.sensitive ? <span aria-label="sensitive"> 🔒</span> : null}
+                  <Icon name="plus" className="h-3 w-3 text-muted group-hover:text-primary" />
+                  <span className="font-medium text-fg group-hover:text-primary">{variable.label}</span>
+                  <code className="font-mono text-[10px] text-muted">{`{${variable.key}}`}</code>
+                  {variable.sensitive ? <span title="Inbox only: the push shows a generic word"><Icon name="eyeOff" className="h-3 w-3 text-warning" /></span> : null}
                 </button>
               ))}
             </div>
           </div>
         );
       })}
-      <p className="text-xs text-muted">Hover a chip to see its placeholder and an example. 🔒 = inbox only; push shows generic words.</p>
+      <p className="flex items-center gap-1.5 text-xs text-muted">
+        <Icon name="eyeOff" className="h-3 w-3 text-warning" /> Inbox only: the push shows a generic word instead. Hover a chip for an example. Every variable is listed in the Variables tab.
+      </p>
     </div>
   );
 }

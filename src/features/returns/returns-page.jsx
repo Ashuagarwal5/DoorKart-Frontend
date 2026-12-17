@@ -1,192 +1,776 @@
-'use client';
+"use client";
 
-import Link from 'next/link';
-import { useState } from 'react';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
-import { DataTable } from '@/components/ui/data-table';
-import { Dropdown } from '@/components/ui/dropdown';
-import { TextField } from '@/components/ui/field';
-import { Icon } from '@/components/ui/icons';
-import { PageHeader } from '@/components/ui/page-header';
-import { Pagination, toPageSize } from '@/components/ui/pagination';
-import { SearchInput } from '@/components/ui/search-input';
-import { StatCard } from '@/components/ui/stat-card';
-import { CardsSkeleton, EmptyState, QueryView } from '@/components/ui/states';
-import { useApiQuery } from '@/hooks/use-api-query';
-import { useUrlParams } from '@/hooks/use-url-params';
-import { fetchReconciliation, fetchReturns, fetchReturnsSummary } from '@/services/api/returns-api';
-import { formatDateTime } from '@/utils/date';
-import { formatCurrency } from '@/utils/money';
-import { RETURN_KIND_LABEL, RETURN_STATUS_LABEL, RETURN_STATUS_TONE } from './return-labels';
+import Link from "next/link";
+import { useState } from "react";
 
-const STATUSES = ['REQUESTED', 'APPROVED', 'COMPLETED', 'REJECTED'];
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonClass } from "@/components/ui/button";
+import { DataTable } from "@/components/ui/data-table";
+import { Dropdown } from "@/components/ui/dropdown";
+import { DatePicker } from "@/components/ui/date-picker";
+import { Icon } from "@/components/ui/icons";
+import { PageHeader } from "@/components/ui/page-header";
+import { Pagination, toPageSize } from "@/components/ui/pagination";
+import { SearchInput } from "@/components/ui/search-input";
+import { StatCard } from "@/components/ui/stat-card";
+import {
+  CardsSkeleton,
+  EmptyState,
+  QueryView,
+  TableSkeleton,
+} from "@/components/ui/states";
+import { useApiQuery } from "@/hooks/use-api-query";
+import { useNow } from "@/hooks/use-now";
+import { useUrlParams } from "@/hooks/use-url-params";
+import {
+  fetchReconciliation,
+  fetchReturnPickups,
+  fetchReturns,
+  fetchReturnsSummary,
+} from "@/services/api/returns-api";
+import { cn } from "@/utils/cn";
+import { formatDateTime } from "@/utils/date";
+import { formatCurrency } from "@/utils/money";
+
+import {
+  GOODS_STAGE_LABEL,
+  RETURN_KIND_LABEL,
+  RETURN_STATUS_LABEL,
+  RETURN_STATUS_TONE,
+  nextStep,
+} from "./return-labels";
+import { StartReturnDialog } from "./start-return-dialog";
+
+const STATUSES = ["REQUESTED", "APPROVED", "COMPLETED", "REJECTED"];
+/** Goods filter: "with the customer" covers both waiting and planned pickups. */
+const GOODS_FILTER = {
+  WITH_CUSTOMER: "Still with the customer",
+  PICKUP_SCHEDULED: GOODS_STAGE_LABEL.PICKUP_SCHEDULED,
+  PICKED_UP: "Picked up, to inspect",
+  RECEIVED: GOODS_STAGE_LABEL.RECEIVED,
+};
 const oneOf = (value, allowed) => (allowed.includes(value) ? value : undefined);
 
-/** What the shop has to do next for a case, in one line. */
-const NEXT_STEP = {
-  REQUESTED: 'Review it and approve or reject',
-  APPROVED: 'Hand the cash back, then record the receipt',
-  COMPLETED: 'Done',
-  REJECTED: 'Closed with no refund',
-};
+/** "3 h", "2 d": how long an open case has been waiting on the shop. */
+function waiting(iso, now) {
+  const minutes = Math.max(
+    0,
+    Math.round((now - new Date(iso).getTime()) / 60000),
+  );
+  if (minutes < 60) return `${Math.max(1, minutes)} min`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)} h`;
+  return `${Math.floor(minutes / 1440)} d`;
+}
 
-const COLUMNS = [
+function buildColumns(now) {
+  return [
+    {
+      key: "order",
+      header: "Order",
+      cell: (row) => (
+        <div>
+          <Link
+            href={`/orders/${row.orderId}#returns`}
+            className="whitespace-nowrap font-mono text-[13px] font-semibold text-primary hover:underline"
+          >
+            {row.order.orderNumber}
+          </Link>
+          {row.order.customerId ? (
+            <Link
+              href={`/customers/${row.order.customerId}`}
+              className="block text-xs font-normal text-muted hover:text-primary hover:underline"
+            >
+              {row.order.customerName}
+            </Link>
+          ) : (
+            <span className="block text-xs font-normal text-muted">
+              {row.order.customerName}
+            </span>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: "case",
+      header: "Case",
+      cell: (row) => (
+        <div className="flex flex-col items-end gap-1 md:items-start">
+          {/* "Approved" alone: what is still due depends on the case and is in Next step. */}
+          <Badge tone={RETURN_STATUS_TONE[row.status]}>
+            {row.status === "APPROVED"
+              ? "Approved"
+              : RETURN_STATUS_LABEL[row.status]}
+          </Badge>
+          <span className="text-xs text-muted">
+            {RETURN_KIND_LABEL[row.kind]}
+          </span>
+        </div>
+      ),
+    },
+    {
+      key: "reason",
+      header: "Reason",
+      className: "hidden lg:table-cell",
+      cell: (row) => (
+        <p
+          className="line-clamp-2 max-w-xs break-words text-sm"
+          title={row.reason}
+        >
+          {row.reason}
+        </p>
+      ),
+    },
+    {
+      key: "amount",
+      header: "Refund",
+      align: "right",
+      cell: (row) => (
+        <div className="whitespace-nowrap">
+          <p className="font-bold text-fg">
+            {formatCurrency(
+              row.approvedAmountPaise ?? row.requestedAmountPaise,
+            )}
+          </p>
+          <p className="text-xs text-muted">
+            {row.approvedAmountPaise === null
+              ? "Asked for"
+              : row.refundPaidAt
+                ? "Paid back"
+                : "Approved"}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "next",
+      header: "Next step",
+      cell: (row) => {
+        const step = nextStep(row);
+        // Waiting since the last thing that happened on the case.
+        const since =
+          row.status === "REQUESTED"
+            ? row.createdAt
+            : row.status === "APPROVED"
+              ? (row.receivedAt ?? row.pickedUpAt ?? row.approvedAt)
+              : null;
+        return (
+          <div className="max-w-56 text-xs">
+            <p
+              className={cn(
+                "flex items-start gap-1.5",
+                step.urgent ? "font-medium text-fg" : "text-muted",
+              )}
+            >
+              {step.urgent ? (
+                <span
+                  aria-hidden="true"
+                  className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-warning"
+                />
+              ) : null}
+              {step.text}
+            </p>
+            {since ? (
+              <p className="mt-0.5 text-muted">Waiting {waiting(since, now)}</p>
+            ) : null}
+            {row.payoutReference ? (
+              <p className="mt-0.5 text-muted">Receipt {row.payoutReference}</p>
+            ) : null}
+          </div>
+        );
+      },
+    },
+    {
+      key: "created",
+      header: "Opened",
+      className: "hidden xl:table-cell",
+      cell: (row) => (
+        <span className="whitespace-nowrap text-xs text-muted">
+          {formatDateTime(row.createdAt)}
+        </span>
+      ),
+    },
+    {
+      key: "actions",
+      header: "Actions",
+      align: "right",
+      cell: (row) => (
+        <Link
+          href={`/orders/${row.orderId}#returns`}
+          // The table's shared link style would paint primary text on the primary button.
+          className={
+            row.status === "REQUESTED" || row.status === "APPROVED"
+              ? buttonClass({
+                  size: "sm",
+                  variant: "primary",
+                  className:
+                    "!border-transparent !bg-primary !text-on-primary hover:!bg-primary-hover",
+                })
+              : buttonClass({ size: "sm" })
+          }
+        >
+          {row.status === "REQUESTED" || row.status === "APPROVED"
+            ? "Handle"
+            : "View"}
+        </Link>
+      ),
+    },
+  ];
+}
+
+const STEPS = [
   {
-    key: 'order',
-    header: 'Order',
-    cell: (row) => (
-      <div>
-        <Link href={`/orders/${row.orderId}#returns`} className="font-semibold text-primary hover:underline">{row.order.orderNumber}</Link>
-        {row.order.customerId ? (
-          <Link href={`/customers/${row.order.customerId}`} className="block text-xs text-muted hover:text-primary hover:underline">{row.order.customerName}</Link>
-        ) : <span className="block text-xs text-muted">{row.order.customerName}</span>}
-      </div>
-    ),
+    icon: "orders",
+    title: "Record it on the order",
+    text: "Open the delivered order and choose return, refund, or both.",
   },
   {
-    key: 'case',
-    header: 'Case',
-    cell: (row) => (
-      <div>
-        <Badge tone={RETURN_STATUS_TONE[row.status]}>{RETURN_STATUS_LABEL[row.status]}</Badge>
-        <p className="mt-1 text-xs text-muted">{RETURN_KIND_LABEL[row.kind]}</p>
-      </div>
-    ),
-  },
-  { key: 'reason', header: 'Reason', cell: (row) => <p className="max-w-xs break-words text-sm">{row.reason}</p> },
-  {
-    key: 'amount',
-    header: 'Refund',
-    align: 'right',
-    cell: (row) => (
-      <div className="whitespace-nowrap">
-        <p className="font-bold text-fg">{formatCurrency(row.approvedAmountPaise ?? row.requestedAmountPaise)}</p>
-        <p className="text-xs text-muted">{row.approvedAmountPaise === null ? 'Asked for' : row.status === 'COMPLETED' ? 'Paid back' : 'Approved'}</p>
-      </div>
-    ),
+    icon: "check",
+    title: "Approve or reject",
+    text: "Set the refund amount. Cash must be recorded as collected first.",
   },
   {
-    key: 'next',
-    header: 'Next step',
-    className: 'hidden lg:table-cell',
-    cell: (row) => (
-      <div className="text-xs">
-        <p className="text-muted">{NEXT_STEP[row.status]}</p>
-        {row.payoutReference ? <p className="mt-0.5 text-fg">Receipt {row.payoutReference}{row.completedAt ? ` · ${formatDateTime(row.completedAt)}` : ''}</p> : null}
-      </div>
-    ),
+    icon: "returns",
+    title: "Collect and inspect",
+    text: "Plan a pickup or take the goods at the shop, then inspect and restock what can be sold.",
   },
-  { key: 'created', header: 'Requested', className: 'hidden xl:table-cell', cell: (row) => <span className="whitespace-nowrap text-xs text-muted">{formatDateTime(row.createdAt)}</span> },
   {
-    key: 'actions',
-    header: 'Actions',
-    align: 'right',
-    cell: (row) => (
-      <Link href={`/orders/${row.orderId}#returns`} className="inline-flex min-h-8 items-center rounded-md border border-line bg-surface px-3 text-xs font-semibold text-fg hover:bg-primary-soft">
-        {row.status === 'REQUESTED' || row.status === 'APPROVED' ? 'Handle' : 'View'}
-      </Link>
-    ),
+    icon: "rupee",
+    title: "Pay back",
+    text: "Hand the cash back at the door or at the shop and record the receipt. The case then closes itself.",
   },
 ];
 
+/** The workflow in four short steps, shown while there are no cases yet. */
+function HowItWorks({ onStart }) {
+  return (
+    <div className="rounded-2xl border border-dashed border-line bg-surface p-4">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="font-semibold text-fg">No returns or refunds yet</p>
+          <p className="text-sm text-muted">
+            Every case starts from a delivered order. This is how one moves
+            along:
+          </p>
+        </div>
+        <Button variant="primary" onClick={onStart}>
+          <Icon name="plus" className="h-4 w-4" /> Start a return
+        </Button>
+      </div>
+      <ol className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {STEPS.map((step, index) => (
+          <li key={step.title} className="flex gap-3 rounded-xl bg-bg p-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
+              <Icon name={step.icon} className="h-[18px] w-[18px]" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-fg">
+                <span className="text-muted">{index + 1}.</span> {step.title}
+              </p>
+              <p className="text-xs text-muted">{step.text}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 export function ReturnsPage() {
   const url = useUrlParams();
+  const now = useNow(true, 60_000);
   const [searchResetKey, setSearchResetKey] = useState(0);
-  const [period, setPeriod] = useState({ from: '', to: '' });
+  const [clearingSearch, setClearingSearch] = useState(false);
+  const [starting, setStarting] = useState(false);
   const filters = {
     page: url.page,
-    limit: toPageSize(url.get('limit')),
-    status: oneOf(url.get('status'), STATUSES),
-    kind: oneOf(url.get('kind'), Object.keys(RETURN_KIND_LABEL)),
-    search: url.get('search') || undefined,
+    limit: toPageSize(url.get("limit")),
+    status: oneOf(url.get("status"), STATUSES),
+    kind: oneOf(url.get("kind"), Object.keys(RETURN_KIND_LABEL)),
+    goodsStage: oneOf(url.get("goods"), Object.keys(GOODS_FILTER)),
+    search: url.get("search") || undefined,
   };
-  const summary = useApiQuery('returns-summary', fetchReturnsSummary);
-  const query = useApiQuery(`returns:${JSON.stringify(filters)}`, () => fetchReturns(filters));
-  const cash = useApiQuery(`cash:${period.from}:${period.to}`, () => fetchReconciliation(period.from, period.to));
+  if (clearingSearch && !filters.search) {
+    setClearingSearch(false);
+    setSearchResetKey((key) => key + 1);
+  }
+  const summary = useApiQuery("returns-summary", fetchReturnsSummary);
+  const query = useApiQuery(`returns:${JSON.stringify(filters)}`, () =>
+    fetchReturns(filters),
+  );
   const stats = summary.data;
-  const hasFilters = Boolean(filters.status || filters.kind || filters.search);
+  const chips = [
+    filters.search && {
+      label: `Search: ${filters.search}`,
+      clear: () => {
+        setClearingSearch(true);
+        url.set({ search: "" });
+      },
+    },
+    filters.status && {
+      label: RETURN_STATUS_LABEL[filters.status],
+      clear: () => url.set({ status: "" }),
+    },
+    filters.kind && {
+      label: RETURN_KIND_LABEL[filters.kind],
+      clear: () => url.set({ kind: "" }),
+    },
+    filters.goodsStage && {
+      label: GOODS_FILTER[filters.goodsStage],
+      clear: () => url.set({ goods: "" }),
+    },
+  ].filter(Boolean);
+  const clearAll = () => {
+    setClearingSearch(true);
+    url.set({ status: "", kind: "", goods: "", search: "" });
+  };
+  const noCasesAtAll = stats?.total === 0;
 
   return (
     <>
-      <PageHeader title="Returns & refunds" description="Cases are recorded from a delivered order. Here you see them all, with what each one still needs." />
+      <PageHeader
+        title="Returns & refunds"
+        description="Every return and refund case, with what each one still needs from the shop."
+        actions={
+          // With no cases yet, the how-it-works panel carries this button instead.
+          noCasesAtAll ? null : (
+            <Button variant="primary" onClick={() => setStarting(true)}>
+              <Icon name="plus" className="h-4 w-4" /> Start a return
+            </Button>
+          )
+        }
+      />
 
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <StatCard label="All cases" icon="returns" value={stats?.total} loading={!stats} active={!filters.status} onClick={() => url.set({ status: '' })} />
-        <StatCard label="Needs review" icon="bell" tone="warning" value={stats?.requested} loading={!stats} active={filters.status === 'REQUESTED'} onClick={() => url.set({ status: 'REQUESTED' })} />
-        <StatCard label="Refund to pay" icon="rupee" tone="warning" value={stats?.approved} loading={!stats} active={filters.status === 'APPROVED'} onClick={() => url.set({ status: 'APPROVED' })} />
-        <StatCard label="Refunded" icon="check" tone="success" value={stats?.completed} loading={!stats} active={filters.status === 'COMPLETED'} onClick={() => url.set({ status: 'COMPLETED' })} />
-        <StatCard label="Rejected" icon="close" tone="neutral" value={stats?.rejected} loading={!stats} active={filters.status === 'REJECTED'} onClick={() => url.set({ status: 'REJECTED' })} />
+      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+        <StatCard
+          label="All cases"
+          icon="returns"
+          value={stats?.total}
+          loading={!stats}
+          active={!filters.status && !filters.goodsStage}
+          onClick={() => url.set({ status: "", goods: "" })}
+        />
+        <StatCard
+          label="To review"
+          icon="bell"
+          tone="warning"
+          value={stats?.requested}
+          loading={!stats}
+          active={filters.status === "REQUESTED"}
+          onClick={() => url.set({ status: "REQUESTED", goods: "" })}
+        />
+        <StatCard
+          label="Pickups"
+          icon="delivery"
+          tone="warning"
+          value={stats?.waitingPickup}
+          loading={!stats}
+          active={filters.status === "APPROVED" && filters.goodsStage === "WITH_CUSTOMER"}
+          onClick={() => url.set({ status: "APPROVED", goods: "WITH_CUSTOMER" })}
+        />
+        <StatCard
+          label="In progress"
+          icon="clock"
+          tone="info"
+          value={stats?.approved}
+          loading={!stats}
+          active={filters.status === "APPROVED" && !filters.goodsStage}
+          onClick={() => url.set({ status: "APPROVED", goods: "" })}
+        />
+        <StatCard
+          label="Completed"
+          icon="check"
+          tone="success"
+          value={stats?.completed}
+          loading={!stats}
+          active={filters.status === "COMPLETED"}
+          onClick={() => url.set({ status: "COMPLETED", goods: "" })}
+        />
+        <StatCard
+          label="Rejected"
+          icon="close"
+          tone="neutral"
+          value={stats?.rejected}
+          loading={!stats}
+          active={filters.status === "REJECTED"}
+          onClick={() => url.set({ status: "REJECTED", goods: "" })}
+        />
       </div>
-      {stats ? (
-        <p className="mb-4 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted">
-          <span>Approved, still to hand back <strong className="text-fg">{formatCurrency(stats.awaitingPayoutPaise)}</strong></span>
-          <span>Refunded so far <strong className="text-fg">{formatCurrency(stats.refundedPaise)}</strong></span>
-        </p>
-      ) : null}
+      <TodayPickups />
+      {/* One panel under the cards: the cash for a period, then the filters for the list below. */}
+      <section
+        aria-label="Cash and filters"
+        className="mb-4 rounded-2xl border border-line bg-surface shadow-sm"
+      >
+        <CashSection />
+        {noCasesAtAll ? null : (
+          <div className="border-t border-line p-3">
+            <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="sm:col-span-2">
+                <span
+                  aria-hidden="true"
+                  className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.06em] text-muted"
+                >
+                  Search
+                </span>
+                <SearchInput
+                  key={searchResetKey}
+                  label="Search cases"
+                  placeholder="Order, customer, reason or receipt"
+                  defaultValue={filters.search ?? ""}
+                  onSearch={(search) => url.set({ search }, { replace: true })}
+                  className="!max-w-none"
+                />
+              </div>
+              <Dropdown
+                label="Status"
+                value={filters.status ?? ""}
+                onChange={(value) => url.set({ status: value })}
+                options={[
+                  { value: "", label: "All statuses" },
+                  ...STATUSES.map((value) => ({
+                    value,
+                    label: RETURN_STATUS_LABEL[value],
+                  })),
+                ]}
+              />
+              <Dropdown
+                label="Type"
+                value={filters.kind ?? ""}
+                onChange={(value) => url.set({ kind: value })}
+                options={[
+                  { value: "", label: "All types" },
+                  ...Object.entries(RETURN_KIND_LABEL).map(
+                    ([value, label]) => ({ value, label }),
+                  ),
+                ]}
+              />
+              <Dropdown
+                label="Goods"
+                value={filters.goodsStage ?? ""}
+                onChange={(value) => url.set({ goods: value })}
+                options={[
+                  { value: "", label: "Anywhere" },
+                  ...Object.entries(GOODS_FILTER).map(([value, label]) => ({
+                    value,
+                    label,
+                  })),
+                ]}
+              />
+            </div>
+            {chips.length > 0 ? (
+              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+                <span className="text-xs text-muted">Showing:</span>
+                {chips.map((chip) => (
+                  <button
+                    key={chip.label}
+                    type="button"
+                    onClick={chip.clear}
+                    aria-label={`Remove filter ${chip.label}`}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-primary-soft px-2.5 py-1 text-xs font-medium text-primary hover:bg-primary/15"
+                  >
+                    {chip.label}
+                    <Icon name="close" className="h-3 w-3" />
+                  </button>
+                ))}
+                <Button variant="ghost" onClick={clearAll}>
+                  Clear all
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        )}
+      </section>
 
-      <div className="mb-4 rounded-2xl border border-line bg-surface p-4 shadow-sm">
-        <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="sm:col-span-2">
-            <SearchInput key={searchResetKey} label="Search cases" placeholder="Order, customer, reason or receipt" defaultValue={filters.search ?? ''} onSearch={(search) => url.set({ search }, { replace: true })} className="w-full" />
-          </div>
-          <Dropdown label="Status" value={filters.status ?? ''} onChange={(value) => url.set({ status: value })}
-            options={[{ value: '', label: 'All statuses' }, ...STATUSES.map((value) => ({ value, label: RETURN_STATUS_LABEL[value] }))]} />
-          <Dropdown label="Type" value={filters.kind ?? ''} onChange={(value) => url.set({ kind: value })}
-            options={[{ value: '', label: 'All types' }, ...Object.entries(RETURN_KIND_LABEL).map(([value, label]) => ({ value, label }))]} />
+      {noCasesAtAll ? (
+        <HowItWorks onStart={() => setStarting(true)} />
+      ) : (
+        <div className="mb-6">
+          <QueryView query={query} skeleton={<TableSkeleton />}>
+            {(data) =>
+              data.items.length === 0 ? (
+                <EmptyState
+                  icon="returns"
+                  title="No cases match"
+                  message="Try a different status, type or search."
+                  action={<Button onClick={clearAll}>Clear filters</Button>}
+                />
+              ) : (
+                <DataTable
+                  caption="Return and refund cases"
+                  columns={buildColumns(now)}
+                  rows={data.items}
+                  getKey={(row) => row.id}
+                  rowClassName={(row) =>
+                    row.status === "REQUESTED"
+                      ? "bg-warning-soft/25"
+                      : undefined
+                  }
+                  footer={
+                    <Pagination
+                      className=""
+                      pagination={data.pagination}
+                      onPageChange={(page) => url.set({ page })}
+                      onLimitChange={(limit) =>
+                        url.set({ limit: String(limit) })
+                      }
+                    />
+                  }
+                />
+              )
+            }
+          </QueryView>
         </div>
-        {hasFilters ? (
-          <div className="mt-3 flex items-center gap-2 border-t border-line pt-3">
-            <span className="text-xs text-muted">Filters on.</span>
-            <Button variant="ghost" onClick={() => { setSearchResetKey((key) => key + 1); url.set({ status: '', kind: '', search: '' }); }}>Clear all</Button>
-          </div>
+      )}
+
+      <StartReturnDialog open={starting} onClose={() => setStarting(false)} />
+    </>
+  );
+}
+
+/**
+ * Today's planned pickups, with where to go, plus a warning for earlier ones nobody closed. Hidden when
+ * there is nothing planned, overdue or waiting for a plan.
+ */
+function TodayPickups() {
+  const query = useApiQuery("returns-pickups-today", (signal) =>
+    fetchReturnPickups(undefined, signal),
+  );
+  const data = query.data;
+  if (
+    !data ||
+    (data.pickups.length === 0 && data.overdue === 0 && data.unscheduled === 0)
+  )
+    return null;
+  return (
+    <section
+      aria-label="Today's pickups"
+      className="mb-4 rounded-2xl border border-line bg-surface p-3 shadow-sm"
+    >
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <p className="flex items-center gap-2 text-sm font-semibold text-fg">
+          <Icon name="delivery" className="h-4 w-4 text-primary" />
+          Today’s pickups ({data.pickups.length})
+        </p>
+        <div className="flex flex-wrap gap-1.5">
+          {data.overdue > 0 ? (
+            <Badge tone="danger">{data.overdue} overdue from earlier days</Badge>
+          ) : null}
+          {data.unscheduled > 0 ? (
+            <Badge tone="warning">{data.unscheduled} waiting for a plan</Badge>
+          ) : null}
+        </div>
+      </div>
+      {data.pickups.length === 0 ? (
+        <p className="text-xs text-muted">Nothing planned for today.</p>
+      ) : (
+        <ul className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+          {data.pickups.map((row) => (
+            <li key={row.id}>
+              <Link
+                href={`/orders/${row.orderId}#returns`}
+                className="flex h-full items-start gap-3 rounded-xl border border-line p-2.5 hover:border-primary hover:bg-primary-soft/20"
+              >
+                <span className="w-20 shrink-0 rounded-lg bg-bg px-2 py-1 text-center text-xs font-semibold text-fg">
+                  {row.pickupSlot ?? "Any time"}
+                </span>
+                <span className="min-w-0 text-xs">
+                  <span className="block font-mono text-[13px] font-semibold text-primary">
+                    {row.order.orderNumber}
+                  </span>
+                  <span className="block truncate text-fg">
+                    {row.order.customerName} · {row.order.area}
+                  </span>
+                  <span className="block truncate text-muted">
+                    {row.items
+                      .map((item) => `${item.orderItem.productName} × ${item.quantity}`)
+                      .join(", ")}
+                    {row.pickupAssigneeName ? ` · ${row.pickupAssigneeName}` : ""}
+                  </span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** A shop calendar day (IST) as YYYY-MM-DD, `daysAgo` days before today. */
+function shopDay(daysAgo = 0) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(Date.now() - daysAgo * 86_400_000));
+}
+
+const PRESETS = [
+  {
+    key: "today",
+    label: "Today",
+    range: () => ({ from: shopDay(0), to: shopDay(0) }),
+  },
+  {
+    key: "week",
+    label: "Last 7 days",
+    range: () => ({ from: shopDay(6), to: shopDay(0) }),
+  },
+  {
+    key: "month",
+    label: "This month",
+    range: () => ({ from: `${shopDay(0).slice(0, 8)}01`, to: shopDay(0) }),
+  },
+  { key: "all", label: "All time", range: () => ({ from: "", to: "" }) },
+];
+
+const TILE = {
+  success: "bg-success-soft text-success",
+  warning: "bg-warning-soft text-warning",
+  primary: "bg-primary-soft text-primary",
+  neutral: "bg-bg text-muted",
+};
+
+function MoneyTile({ label, hint, icon, tone, amount, signed }) {
+  const negative = signed && amount < 0;
+  return (
+    <div className="flex items-center gap-3 rounded-xl border border-line bg-surface p-3">
+      <span
+        className={cn(
+          "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
+          TILE[tone],
+        )}
+      >
+        <Icon name={icon} className="h-[18px] w-[18px]" />
+      </span>
+      <div className="min-w-0">
+        <p className="truncate text-xs font-medium text-muted">{label}</p>
+        <p
+          className={cn(
+            "text-lg font-bold tabular-nums",
+            negative ? "text-danger" : "text-fg",
+          )}
+        >
+          {signed && amount > 0 ? "+" : ""}
+          {signed && amount < 0 ? "−" : ""}
+          {formatCurrency(Math.abs(amount))}
+        </p>
+        {hint ? (
+          <p className="truncate text-[11px] text-muted">{hint}</p>
         ) : null}
       </div>
+    </div>
+  );
+}
 
-      <QueryView query={query}>
-        {(data) => data.items.length === 0 ? (
-          <EmptyState icon="returns" title={hasFilters ? 'No cases match' : 'No returns or refunds yet'} message={hasFilters ? 'Try a different status or search.' : 'Open a delivered order and use Returns & refunds to record one.'} />
-        ) : (
-          <DataTable
-            caption="Return and refund cases"
-            columns={COLUMNS}
-            rows={data.items}
-            getKey={(row) => row.id}
-            footer={<Pagination className="" pagination={data.pagination} onPageChange={(page) => url.set({ page })} onLimitChange={(limit) => url.set({ limit: String(limit) })} />}
+/**
+ * Cash in and cash back for a period, with quick ranges; blank dates mean all time. It sits at the
+ * top of the shared panel, so it has no card of its own.
+ */
+function CashSection() {
+  const [period, setPeriod] = useState({ from: "", to: "" });
+  const cash = useApiQuery(`cash:${period.from}:${period.to}`, () =>
+    fetchReconciliation(period.from, period.to),
+  );
+  const activePreset = PRESETS.find((preset) => {
+    const range = preset.range();
+    return range.from === period.from && range.to === period.to;
+  })?.key;
+
+  return (
+    <div className="space-y-3 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-[15px] font-bold text-fg">Cash movement</h2>
+          <p className="text-xs text-muted">
+            Cash collected on delivery against cash handed back as refunds.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Quick range"
+            className="flex flex-wrap gap-1 rounded-lg bg-bg p-1"
+          >
+            {PRESETS.map((preset) => (
+              <button
+                key={preset.key}
+                type="button"
+                aria-pressed={activePreset === preset.key}
+                onClick={() => setPeriod(preset.range())}
+                className={cn(
+                  "rounded-md px-2.5 py-1 text-xs font-semibold transition",
+                  activePreset === preset.key
+                    ? "bg-primary text-on-primary shadow-sm"
+                    : "text-muted hover:bg-surface hover:text-fg",
+                )}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+          <DatePicker
+            label="From"
+            labelStyle="inline"
+            className="w-44"
+            value={period.from}
+            max={period.to || undefined}
+            onChange={(from) => setPeriod({ ...period, from })}
+            placeholder="Any"
           />
+          <DatePicker
+            label="To"
+            labelStyle="inline"
+            className="w-44"
+            value={period.to}
+            min={period.from || undefined}
+            onChange={(to) => setPeriod({ ...period, to })}
+            placeholder="Any"
+          />
+        </div>
+      </div>
+      <QueryView query={cash} skeleton={<CardsSkeleton count={4} />}>
+        {(data) => (
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <MoneyTile
+              label="Cash collected"
+              hint="Recorded in the period"
+              icon="rupee"
+              tone="success"
+              amount={data.collectedPaise}
+            />
+            <MoneyTile
+              label="Cash refunded"
+              hint="Paid back in the period"
+              icon="returns"
+              tone="warning"
+              amount={data.refundedPaise}
+            />
+            <MoneyTile
+              label="Net cash movement"
+              hint="Collected minus refunded"
+              icon="chart"
+              tone="primary"
+              amount={data.netCashMovementPaise}
+              signed
+            />
+            <MoneyTile
+              label="Approved, awaiting payout"
+              hint="All dates"
+              icon="clock"
+              tone="neutral"
+              amount={data.approvedAwaitingPaise}
+            />
+          </div>
         )}
       </QueryView>
-
-      <div className="mt-6">
-        <Card title="Cash reconciliation">
-          <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <TextField label="From (collection or payout date)" type="date" value={period.from} max={period.to || undefined} onChange={(event) => setPeriod({ ...period, from: event.target.value })} />
-            <TextField label="To (inclusive)" type="date" value={period.to} min={period.from || undefined} onChange={(event) => setPeriod({ ...period, to: event.target.value })} />
-          </div>
-          <QueryView query={cash} skeleton={<CardsSkeleton count={4} />}>
-            {(data) => (
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                {[
-                  ['Cash collected in period', data.collectedPaise],
-                  ['Cash refunded in period', data.refundedPaise],
-                  ['Net cash movement', data.netCashMovementPaise],
-                  ['Approved, awaiting payout (all dates)', data.approvedAwaitingPaise],
-                ].map(([label, amount]) => (
-                  <div key={label}>
-                    <p className="text-sm text-muted">{label}</p>
-                    <p className="text-xl font-semibold">{formatCurrency(amount)}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </QueryView>
-          <p className="mt-3 flex items-start gap-1.5 text-xs text-muted">
-            <Icon name="info" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            Blank dates mean all time. A payout may relate to an earlier sale, so the net can be negative. These are cash movements, not profit.
-          </p>
-        </Card>
-      </div>
-    </>
+      <p className="flex items-center gap-1.5 text-[11px] text-muted">
+        <Icon name="info" className=" h-3.5 w-3.5 shrink-0" />
+        Dates are collection or payout days in IST. A payout may relate to an
+        earlier sale, so the net can be negative. These are cash movements, not
+        profit.
+      </p>
+    </div>
   );
 }

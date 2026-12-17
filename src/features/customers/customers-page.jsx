@@ -6,8 +6,8 @@ import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable } from "@/components/ui/data-table";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Dropdown } from "@/components/ui/dropdown";
-import { TextField } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icons";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination, toPageSize } from "@/components/ui/pagination";
@@ -454,33 +454,33 @@ export function CustomersPage() {
               url.set({ sort: sort === "newest" ? "" : sort })
             }
           />
-          <TextField
+          <DatePicker
             label="Joined from"
-            type="date"
+            labelStyle="filter"
             value={filters.joinedFrom ?? ""}
             max={filters.joinedTo}
-            onChange={(event) => url.set({ joinedFrom: event.target.value })}
+            onChange={(joinedFrom) => url.set({ joinedFrom })}
           />
-          <TextField
+          <DatePicker
             label="Joined to"
-            type="date"
+            labelStyle="filter"
             value={filters.joinedTo ?? ""}
             min={filters.joinedFrom}
-            onChange={(event) => url.set({ joinedTo: event.target.value })}
+            onChange={(joinedTo) => url.set({ joinedTo })}
           />
-          <TextField
+          <DatePicker
             label="Last order from"
-            type="date"
+            labelStyle="filter"
             value={filters.orderedFrom ?? ""}
             max={filters.orderedTo}
-            onChange={(event) => url.set({ orderedFrom: event.target.value })}
+            onChange={(orderedFrom) => url.set({ orderedFrom })}
           />
-          <TextField
+          <DatePicker
             label="Last order to"
-            type="date"
+            labelStyle="filter"
             value={filters.orderedTo ?? ""}
             min={filters.orderedFrom}
-            onChange={(event) => url.set({ orderedTo: event.target.value })}
+            onChange={(orderedTo) => url.set({ orderedTo })}
           />
         </div>
         {chips.length > 0 ? (

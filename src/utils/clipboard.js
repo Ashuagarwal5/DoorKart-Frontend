@@ -1,12 +1,18 @@
 /**
  * Copies text to the clipboard. The modern clipboard needs a secure page (https or localhost), and the
- * panel is often opened over plain http on the shop network, so this falls back to the older way.
+ * panel is often opened over plain http on the shop network, so this falls back to the older way,
+ * also when a browser refuses the modern clipboard.
  * Throws if neither works.
  */
 export async function copyText(text) {
   if (typeof navigator !== 'undefined' && navigator.clipboard && window.isSecureContext) {
-    await navigator.clipboard.writeText(text);
-    return;
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {
+      // Some browsers refuse the modern clipboard even on a secure page (a permission or focus
+      // rule); the older way below still works there.
+    }
   }
   const box = document.createElement('textarea');
   box.value = text;

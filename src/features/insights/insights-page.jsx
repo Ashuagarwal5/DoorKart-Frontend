@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { DatePicker } from '@/components/ui/date-picker';
 import { Badge } from "@/components/ui/badge";
 import { Dropdown } from "@/components/ui/dropdown";
 import { Icon } from "@/components/ui/icons";
@@ -61,21 +62,9 @@ const countOrDash = (value, tone) =>
 
 const dash = <span className="text-muted">—</span>;
 
-/** A date input with its name inside the box, so the filter bar stays one line high. */
+/** A date chooser with its name inside the box, so the filter bar stays one line high. */
 function DateField({ label, value, min, max, onChange }) {
-  return (
-    <label className="flex min-h-10 items-center gap-2 rounded-lg border border-line bg-surface px-3 text-sm focus-within:border-primary">
-      <span className="text-xs font-semibold text-muted">{label}</span>
-      <input
-        type="date"
-        value={value}
-        min={min}
-        max={max}
-        onChange={(event) => onChange(event.target.value)}
-        className="bg-transparent text-fg outline-none"
-      />
-    </label>
-  );
+  return <DatePicker label={label} labelStyle="inline" className="w-48" value={value} min={min} max={max} onChange={onChange} placeholder="Any" />;
 }
 
 /** A figure with a quieter line under it. */

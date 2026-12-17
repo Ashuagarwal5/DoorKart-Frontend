@@ -117,6 +117,7 @@ function attentionItems(data) {
   const unpaid = data.deliveredUnpaidOrders;
   const low = data.lowStockCount;
   const returns = data.openReturns ?? 0;
+  const pickups = data.returnPickupsDue ?? 0;
 
   const items = [
     {
@@ -171,6 +172,15 @@ function attentionItems(data) {
       label: plural(returns, 'Return or refund to handle', 'Returns and refunds to handle'),
       hint: data.refundsAwaitingPayoutPaise > 0 ? `${formatCurrency(data.refundsAwaitingPayoutPaise)} approved, still to hand back` : 'Review and decide',
       href: '/returns?status=REQUESTED',
+      tone: 'warning',
+    },
+    {
+      key: 'pickups',
+      icon: 'delivery',
+      count: pickups,
+      label: plural(pickups, 'Return pickup due today', 'Return pickups due today'),
+      hint: 'Collect the goods, or mark the pickup missed',
+      href: '/returns?status=APPROVED&goods=PICKUP_SCHEDULED',
       tone: 'warning',
     },
     {
