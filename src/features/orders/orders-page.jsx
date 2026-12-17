@@ -115,13 +115,13 @@ const columnsFor = (onChanged, selection) => [
     header: 'Customer',
     cell: (order) => (
       <div className="flex items-center justify-end gap-3 md:justify-start">
-        <span aria-hidden="true" className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-primary-soft text-sm font-bold text-primary xl:flex">
+        <span aria-hidden="true" className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-primary-soft text-sm font-bold text-primary min-[1800px]:flex">
           {initials(order.customerName)}
         </span>
         <div className="min-w-0">
           <p className="break-words font-semibold text-fg md:max-w-44 md:truncate" title={order.customerName}>{order.customerName}</p>
           <p className="text-xs text-muted">{order.customerPhone}</p>
-          {order.pincode ? <p className="hidden text-xs text-muted md:block 2xl:hidden">{order.area} - {order.pincode}</p> : null}
+          {order.pincode ? <p className="hidden text-xs text-muted md:block min-[1800px]:hidden">{order.area} - {order.pincode}</p> : null}
         </div>
       </div>
     ),
@@ -129,7 +129,7 @@ const columnsFor = (onChanged, selection) => [
   {
     key: 'address',
     header: 'Address',
-    className: 'hidden 2xl:table-cell',
+    className: 'hidden min-[1800px]:table-cell',
     cell: (order) =>
       order.pincode ? (
         <div className="max-w-56 md:truncate" title={`${order.addressLine1}, ${order.area}, ${order.city} - ${order.pincode}`}>
@@ -138,10 +138,10 @@ const columnsFor = (onChanged, selection) => [
         </div>
       ) : '—',
   },
-  { key: 'items', header: 'Items', align: 'right', className: 'hidden xl:table-cell', cell: (order) => <span className="whitespace-nowrap">{order.itemCount} {order.itemCount === 1 ? 'item' : 'items'}</span> },
+  { key: 'items', header: 'Items', align: 'right', className: 'hidden 2xl:table-cell', cell: (order) => <span className="whitespace-nowrap">{order.itemCount} {order.itemCount === 1 ? 'item' : 'items'}</span> },
   { key: 'total', header: 'Grand total', align: 'right', cell: (order) => <span className="whitespace-nowrap text-[15px] font-bold text-fg">{formatCurrency(order.grandTotalPaise)}</span> },
-  { key: 'status', header: 'Status', className: 'xl:pl-6', cell: (order) => (<div><OrderStatusBadge status={order.orderStatus} label={statusLabel(order)} />{currentEntry(order) ? <p className="mt-1 whitespace-nowrap text-xs text-muted">{formatDateTime(currentEntry(order).createdAt)}</p> : null}{order.returns?.state ? <div className="mt-1"><ReturnBadge returns={order.returns} href={`/orders/${order.id}#returns`} /></div> : null}<div className="mt-1 hidden md:block xl:hidden"><PaymentStatusBadge status={order.paymentStatus} /></div></div>) },
-  { key: 'payment', header: 'Payment', className: 'hidden xl:table-cell', cell: (order) => <PaymentStatusBadge status={order.paymentStatus} /> },
+  { key: 'status', header: 'Status', className: '2xl:pl-6', cell: (order) => (<div><OrderStatusBadge status={order.orderStatus} label={statusLabel(order)} />{currentEntry(order) ? <p className="mt-1 whitespace-nowrap text-xs text-muted">{formatDateTime(currentEntry(order).createdAt)}</p> : null}{order.returns?.state ? <div className="mt-1"><ReturnBadge returns={order.returns} href={`/orders/${order.id}#returns`} /></div> : null}<div className="mt-1 hidden md:block 2xl:hidden"><PaymentStatusBadge status={order.paymentStatus} /></div></div>) },
+  { key: 'payment', header: 'Payment', className: 'hidden 2xl:table-cell', cell: (order) => <PaymentStatusBadge status={order.paymentStatus} /> },
   {
     key: 'actions',
     header: 'Actions',
