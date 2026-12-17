@@ -69,7 +69,8 @@ const CONFIRMATIONS = {
   DELIVERY_FAILED: {
     title: 'Mark the delivery as failed?',
     tone: 'primary',
-    noteLabel: 'What happened? (optional)',
+    noteLabel: 'What happened? (required)',
+    minNoteLength: 5,
     body: (
       <p>
         The stock stays reserved for this order. You can send it out again, or cancel it later.
@@ -180,6 +181,7 @@ export function OrderActions({ order, onChanged, compact = false, quiet = false 
         title={confirmation?.title ?? ''}
         tone={confirmation?.tone}
         noteLabel={confirmation?.noteLabel}
+        minNoteLength={confirmation?.minNoteLength}
         confirmLabel={confirming ? orderAction(from, confirming).label : ''}
         onClose={() => setConfirming(null)}
         onConfirm={(note) => (confirming ? apply(confirming, note) : Promise.resolve())}>

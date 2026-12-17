@@ -30,6 +30,7 @@ const ROLE_OPTIONS = [
   { value: 'all', label: 'All roles' },
   { value: 'SUPER_ADMIN', label: 'Super admin' },
   { value: 'ADMIN', label: 'Admin' },
+  { value: 'RIDER', label: 'Rider' },
 ];
 const STATUS_OPTIONS = [
   { value: 'all', label: 'All statuses' },
@@ -128,6 +129,10 @@ function StaffList({ currentAdminId }) {
           <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-sm font-medium text-primary">
             <Icon name="staff" className="h-4 w-4" /> Super admin
           </span>
+        ) : member.role === 'RIDER' ? (
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-sm text-fg">
+            <Icon name="delivery" className="h-4 w-4 text-muted" /> Rider
+          </span>
         ) : (
           <span className="whitespace-nowrap text-sm text-fg">Admin</span>
         ),
@@ -199,10 +204,11 @@ function StaffList({ currentAdminId }) {
         }
       />
 
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
         <StatCard label="All logins" icon="customers" value={count(() => true)} loading={query.status === 'loading'} active={chips.length === 0} onClick={clearFilters} />
         <StatCard label="Super admins" icon="staff" value={count((member) => member.role === 'SUPER_ADMIN')} loading={query.status === 'loading'} active={role === 'SUPER_ADMIN'} onClick={() => setRole('SUPER_ADMIN')} />
         <StatCard label="Admins" icon="customers" tone="success" value={count((member) => member.role === 'ADMIN')} loading={query.status === 'loading'} active={role === 'ADMIN'} onClick={() => setRole('ADMIN')} />
+        <StatCard label="Riders" icon="delivery" tone="info" value={count((member) => member.role === 'RIDER')} loading={query.status === 'loading'} active={role === 'RIDER'} onClick={() => setRole('RIDER')} />
         <StatCard label="Inactive" icon="eyeOff" tone="neutral" value={count((member) => !member.isActive)} loading={query.status === 'loading'} active={status === 'inactive'} onClick={() => setStatus('inactive')} />
       </div>
 

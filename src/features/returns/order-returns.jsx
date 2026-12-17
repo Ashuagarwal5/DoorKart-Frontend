@@ -15,6 +15,8 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { useApiQuery } from '@/hooks/use-api-query';
 import { ApiError } from '@/services/api/api-error';
 import { createReturn, fetchOrderReturns, returnAction } from '@/services/api/returns-api';
+import { fetchRiders } from '@/services/api/riders-api';
+import { Dropdown } from '@/components/ui/dropdown';
 import { cn } from '@/utils/cn';
 import { formatDate, formatDateTime } from '@/utils/date';
 import { formatCurrency, paiseToRupeeInput, parseRupeesToPaise } from '@/utils/money';
@@ -45,6 +47,8 @@ const EVENT_TEXT = {
 };
 const QUICK_REASONS = ['Damaged on arrival', 'Wrong item delivered', 'Not as described', 'Customer changed mind', 'Missing parts'];
 const MISSED_REASONS = ['Customer not at home', 'Phone not answered', 'Customer asked for another day', 'Could not find the address', 'Customer refused to hand it over'];
+const NO_ONE = '';
+const OTHER_PERSON = 'other';
 const SLOTS = ['10 am–12 pm', '12–2 pm', '2–4 pm', '4–6 pm', '6–8 pm'];
 
 /** The short reference customers see in notifications. */
@@ -379,7 +383,10 @@ function CaseActions({ row, reload }) {
   const [timing, setTiming] = useState('AFTER_INSPECTION');
   const [pickupDate, setPickupDate] = useState(shopDay(0));
   const [slot, setSlot] = useState(row.pickupSlot ?? '');
-  const [assignee, setAssignee] = useState(row.pickupAssigneeName ?? '');
+  const [assignee, setAssignee] = useState(row.pickupRider ? '' : (row.pickupAssigneeName ?? ''));
+  // A rider account (with history), "someone else" by name, or nobody yet.
+  const [riderChoice, setRiderChoice] = useState(row.pickupRider?.id ?? (row.pickupAssigneeName ? OTHER_PERSON : NO_ONE));
+  const riders = useApiQuery('riders', fetchRiders);
   const [who, setWho] = useState(() => defaultWho(options.main ?? options.others[0] ?? null));
   const [when, setWhen] = useState('');
   const [receipt, setReceipt] = useState('');
@@ -397,6 +404,18 @@ function CaseActions({ row, reload }) {
     setNote(DEFAULT_NOTE[next] ?? '');
     setWho(defaultWho(next));
     setConfirmed(false);
+  };
+  const movingRider = Boolean(row.pickupRider) && riderChoice !== row.pickupRider.id;
+  const activeRiders = (riders.data ?? []).filter((rider) => rider.isActive);
+  const riderOptions = [
+    { value: NO_ONE, label: 'Not decided yet' },
+    ...activeRiders.map((rider) => ({ value: rider.id, label: `${rider.name} · ${rider.openPickups} pickups` })),
+    { value: OTHER_PERSON, label: 'Someone else (type a name)' },
+  ];
+  const chooseRider = (value) => {
+    setRiderChoice(value);
+    // Moving away from a rider needs a real reason, not the default note.
+    if (row.pickupRider && value !== row.pickupRider.id && note === DEFAULT_NOTE.SCHEDULE_PICKUP) setNote('');
   };
   const amountPaise = row.approvedAmountPaise ?? 0;
   const paysAtDoor = row.refundTiming === 'AT_PICKUP' && amountPaise > 0 && !row.refundPaidAt;
@@ -421,9 +440,13 @@ function CaseActions({ row, reload }) {
         if (paise === null) throw new ApiError('VALIDATION_ERROR', 'Enter a valid amount in rupees.');
         return { ...base, action, approvedAmountPaise: paise, ...(row.kind === 'RETURN_REFUND' ? { refundTiming: timing } : {}) };
       }
-      case 'SCHEDULE_PICKUP':
+      case 'SCHEDULE_PICKUP': {
         if (!pickupDate) throw new ApiError('VALIDATION_ERROR', 'Choose the pickup day.');
-        return { ...base, action, pickupDate, ...(slot.trim().length >= 2 ? { pickupSlot: slot.trim() } : {}), ...(assignee.trim().length >= 2 ? { assigneeName: assignee.trim() } : {}) };
+        if (movingRider && note.trim().length < 5) throw new ApiError('VALIDATION_ERROR', 'Say why the pickup moves from its rider (at least 5 characters).');
+        const byName = riderChoice === OTHER_PERSON && assignee.trim().length >= 2 ? { assigneeName: assignee.trim() } : {};
+        const rider = riderChoice !== OTHER_PERSON && riderChoice !== NO_ONE ? { riderId: riderChoice } : row.pickupRider ? { riderId: null } : {};
+        return { ...base, action, pickupDate, ...(slot.trim().length >= 2 ? { pickupSlot: slot.trim() } : {}), ...byName, ...rider };
+      }
       case 'PICK_UP':
         return { ...base, action, ...doneBy(), ...(paysAtDoor ? { payoutReference: receipt } : {}) };
       case 'PICKUP_FAILED':
@@ -514,8 +537,11 @@ function CaseActions({ row, reload }) {
           <>
             <div className="grid gap-3 sm:grid-cols-2">
               <DatePicker label="Pickup day" value={pickupDate} onChange={setPickupDate} min={shopDay(0)} clearable={false} placeholder="Choose a day" />
-              <TextField label="Who goes? (optional)" placeholder="e.g. Ravi" maxLength={80} value={assignee} onChange={(event) => setAssignee(event.target.value)} />
+              <Dropdown label="Who goes?" value={riderChoice} options={riderOptions} onChange={chooseRider} />
             </div>
+            {riderChoice === OTHER_PERSON ? (
+              <TextField label="Their name" placeholder="e.g. Shop helper" maxLength={80} value={assignee} onChange={(event) => setAssignee(event.target.value)} />
+            ) : null}
             <div>
               <TextField label="Time (optional)" placeholder="e.g. 4–6 pm" maxLength={40} value={slot} onChange={(event) => setSlot(event.target.value)} />
               <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -589,7 +615,7 @@ function CaseActions({ row, reload }) {
         ) : null}
 
         <TextArea
-          label={action === 'REJECT' ? 'Why is it rejected?' : action === 'PICKUP_FAILED' ? 'What happened?' : 'Note for the record'}
+          label={action === 'REJECT' ? 'Why is it rejected?' : action === 'PICKUP_FAILED' ? 'What happened?' : action === 'SCHEDULE_PICKUP' && movingRider ? `Why is it moving from ${row.pickupRider.name}?` : 'Note for the record'}
           rows={2}
           minLength={3}
           maxLength={1000}

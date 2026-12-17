@@ -9,7 +9,7 @@ import { ChangePasswordCard } from '@/features/settings/change-password-card';
 import { useSignOut } from '@/features/auth/use-sign-out';
 import { API_BASE_URL } from '@/services/api/config';
 
-const ROLE_LABEL = { SUPER_ADMIN: 'Super admin', ADMIN: 'Admin' };
+const ROLE_LABEL = { SUPER_ADMIN: 'Super admin', ADMIN: 'Admin', RIDER: 'Rider' };
 
 /** Read-only account details from the existing authenticated admin session. */
 export function ProfilePage() {

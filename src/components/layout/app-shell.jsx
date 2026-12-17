@@ -2,9 +2,9 @@
 
 import Link from 'next/link';
 import { MotionConfig } from 'framer-motion';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { findCurrentNav, isActiveRoute, NAV_GROUPS, SETTINGS_ITEM } from '@/components/layout/nav-items';
+import { canOpen, findCurrentNav, homeFor, isActiveRoute, isRider, navGroupsFor, SETTINGS_ITEM } from '@/components/layout/nav-items';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icons';
 import { Modal } from '@/components/ui/modal';
@@ -14,7 +14,7 @@ import { useSidebarStats } from '@/hooks/use-sidebar-stats';
 import { useRouteScroll } from '@/hooks/use-route-scroll';
 import { cn } from '@/utils/cn';
 
-const ROLE_LABEL = { SUPER_ADMIN: 'Super admin', ADMIN: 'Admin' };
+const ROLE_LABEL = { SUPER_ADMIN: 'Super admin', ADMIN: 'Admin', RIDER: 'Rider' };
 const compactNumber = new Intl.NumberFormat('en-IN', { notation: 'compact', maximumFractionDigits: 1 });
 
 function initials(name) {
@@ -46,12 +46,20 @@ export function AppShell({ children }) {
   const pathname = usePathname();
   useRouteScroll(pathname);
   const admin = useAdmin();
+  const router = useRouter();
+  const rider = isRider(admin.role);
+  const allowed = canOpen(admin.role, pathname);
   const { signOut, isSigningOut } = useSignOut();
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const profileRef = useRef(null);
   const profileButton = useRef(null);
-  const stats = useSidebarStats(pathname);
+  const stats = useSidebarStats(pathname, !rider);
+
+  // A page that is not for this role sends you to your own start page (the server refuses its data anyway).
+  useEffect(() => {
+    if (!allowed) router.replace(homeFor(admin.role));
+  }, [allowed, admin.role, router]);
   const current = findCurrentNav(pathname);
   const startNavigation = () => window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
 
@@ -87,9 +95,8 @@ export function AppShell({ children }) {
 
   const navigation = (
     <nav aria-label="Main" className="flex-1 space-y-5 overflow-y-auto px-2 py-4">
-      {NAV_GROUPS.map((group) => {
-        const items = group.items.filter((item) => !item.superAdminOnly || admin.role === 'SUPER_ADMIN');
-        if (items.length === 0) return null;
+      {navGroupsFor(admin.role).map((group) => {
+        const { items } = group;
         return (
           <div key={group.label}>
             <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-muted">{group.label}</p>
@@ -104,7 +111,7 @@ export function AppShell({ children }) {
 
   const footer = (
     <div className="shrink-0 space-y-1 border-t border-line p-3">
-      {navLink(SETTINGS_ITEM)}
+      {rider ? null : navLink(SETTINGS_ITEM)}
       <button type="button" disabled={isSigningOut} onClick={signOut} className={cn(NAV_ITEM, 'font-medium text-muted hover:bg-danger-soft hover:text-danger disabled:opacity-50')}>
         <Icon name="logout" />
         <span className="flex-1 text-left">{isSigningOut ? 'Signing out…' : 'Sign out'}</span>
@@ -113,12 +120,12 @@ export function AppShell({ children }) {
   );
 
   const brand = (
-    <Link href="/" scroll={false} onNavigate={startNavigation} aria-label="DoorKart dashboard" className="flex items-center gap-3">
+    <Link href={homeFor(admin.role)} scroll={false} onNavigate={startNavigation} aria-label={rider ? 'DoorKart, my day' : 'DoorKart dashboard'} className="flex items-center gap-3">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src="/logo-mark.png" alt="" className="h-9 w-9 rounded-md" />
       <span>
         <span className="block text-base font-bold leading-tight text-fg">DoorKart</span>
-        <span className="block text-xs font-medium text-muted">Store admin</span>
+        <span className="block text-xs font-medium text-muted">{rider ? 'Delivery' : 'Store admin'}</span>
       </span>
     </Link>
   );
@@ -155,12 +162,13 @@ export function AppShell({ children }) {
               <div id="profile-dropdown" className="absolute right-0 top-full mt-2 w-64 rounded-2xl border border-line bg-surface p-2 shadow-xl">
                 <p className="truncate border-b border-line px-3 py-3 text-xs text-muted">{admin.email}</p>
                 <Link href="/profile" scroll={false} onNavigate={startNavigation} onClick={() => setProfileOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm hover:bg-bg"><Icon name="customers" />My profile</Link>
-                <Link href="/settings" scroll={false} onNavigate={startNavigation} onClick={() => setProfileOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm hover:bg-bg"><Icon name="settings" />Settings</Link>
+                {rider ? null : <Link href="/settings" scroll={false} onNavigate={startNavigation} onClick={() => setProfileOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm hover:bg-bg"><Icon name="settings" />Settings</Link>}
               </div>
             )}
           </div>
         </header>
-        <main id="main-content" tabIndex={-1} className="min-w-0 px-4 py-6 sm:px-5">{children}</main>
+        {/* Nothing of a page that is not for this role is shown while the redirect happens. */}
+        <main id="main-content" tabIndex={-1} className="min-w-0 px-4 py-6 sm:px-5">{allowed ? children : null}</main>
       </div>
     </MotionConfig>
   );

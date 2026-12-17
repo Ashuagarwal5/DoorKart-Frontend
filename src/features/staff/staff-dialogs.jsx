@@ -18,6 +18,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const ROLE_INFO = {
   ADMIN: { label: 'Admin', description: 'Runs the shop: orders, products, stock, customers, returns and reviews.' },
   SUPER_ADMIN: { label: 'Super admin', description: 'Everything an admin can do, plus staff logins, store settings and the Firebase connection.' },
+  RIDER: { label: 'Rider', description: 'Delivers orders and collects returns. Sees only their own deliveries and pickups, nothing else.' },
 };
 
 /** Two cards that act as one radio group, so each role's meaning is visible while choosing. */
@@ -25,7 +26,7 @@ function RolePicker({ value, onChange, disabled }) {
   return (
     <fieldset disabled={disabled}>
       <legend className="mb-1.5 text-sm font-medium text-fg">Role</legend>
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className="grid gap-2 sm:grid-cols-3">
         {Object.entries(ROLE_INFO).map(([key, info]) => (
           <label
             key={key}

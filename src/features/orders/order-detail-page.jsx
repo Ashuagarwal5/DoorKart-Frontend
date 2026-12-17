@@ -19,6 +19,7 @@ import { addressText } from '@/features/orders/customer-contact';
 import { CustomerFlagNotice, OrderCustomerCard } from '@/features/orders/order-customer-card';
 import { OrderBill } from '@/features/orders/order-bill';
 import { OrderProgress } from '@/features/orders/order-progress';
+import { OrderRiderCard } from '@/features/orders/order-rider-card';
 import { OrderTimeline } from '@/features/orders/order-timeline-card';
 import { currentEntry, statusLabel } from '@/features/orders/order-timeline';
 import { useToast } from '@/components/ui/toast';
@@ -325,6 +326,8 @@ function OrderDetailContent({ order, reload }) {
               ) : null}
 
             </Card>
+
+            <OrderRiderCard key={`${order.rider?.id ?? 'none'}:${order.riderHistory?.length ?? 0}`} order={order} onChanged={reload} />
 
             <OrderCustomerCard order={order} />
 

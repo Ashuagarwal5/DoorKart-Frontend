@@ -15,10 +15,12 @@ const EMPTY = { newOrders: 0, products: null, lowStock: null, openReturns: 0 };
  * work through an order or a product). A failed check keeps the last numbers: the page you
  * are on reports real errors.
  */
-export function useSidebarStats(refreshKey) {
+export function useSidebarStats(refreshKey, enabled = true) {
   const [stats, setStats] = useState(EMPTY);
 
   useEffect(() => {
+    // Riders have no shop figures to show (the server would refuse them anyway).
+    if (!enabled) return undefined;
     let isStale = false;
     const refresh = () => {
       if (document.visibilityState === 'hidden') {
@@ -51,7 +53,7 @@ export function useSidebarStats(refreshKey) {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [refreshKey]);
+  }, [refreshKey, enabled]);
 
   return stats;
 }
