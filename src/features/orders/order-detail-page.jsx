@@ -6,7 +6,7 @@ import { ReturnBadge } from '@/features/returns/return-badge';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 
-import { Card, DetailRow } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import { DataTable } from '@/components/ui/data-table';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icons';
@@ -14,7 +14,8 @@ import { ProductThumb } from '@/components/products/product-thumb';
 import { PageHeader } from '@/components/ui/page-header';
 import { QueryView, DetailSkeleton } from '@/components/ui/states';
 import { OrderStatusBadge, PaymentStatusBadge } from '@/components/ui/status-badge';
-import { CollectCashAction, OrderActions, UndoCashAction } from '@/features/orders/order-actions';
+import { CollectCashAction, OrderActions } from '@/features/orders/order-actions';
+import { OrderPaymentsCard } from '@/features/orders/order-payments-card';
 import { addressText } from '@/features/orders/customer-contact';
 import { CustomerFlagNotice, OrderCustomerCard } from '@/features/orders/order-customer-card';
 import { OrderBill } from '@/features/orders/order-bill';
@@ -107,11 +108,14 @@ function OrderFacts({ order }) {
   const delivered = (order.statusHistory ?? []).findLast((entry) => entry.status === 'DELIVERED');
   const isOpen = ['PLACED', 'CONFIRMED', 'PACKED', 'OUT_FOR_DELIVERY', 'DELIVERY_FAILED'].includes(order.orderStatus);
   const address = order.deliveryAddress;
+  const owed = order.amountDuePaise ?? order.grandTotalPaise;
+  const paid = order.amountPaidPaise ?? 0;
   const due = order.paymentStatus === 'PENDING' && order.orderStatus !== 'CANCELLED';
+  const paymentHint = order.paymentCollectedAt ? `Paid ${formatDateTime(order.paymentCollectedAt)}` : paid > 0 ? `${formatCurrency(paid)} paid so far` : undefined;
   return (
     <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
       <Fact icon="rupee" label="Order total" hint={`${order.items.length} ${order.items.length === 1 ? 'product' : 'products'} · ${units} ${units === 1 ? 'unit' : 'units'}`}>{formatCurrency(order.grandTotalPaise)}</Fact>
-      <Fact icon="returns" label="Cash on delivery" tone={due ? 'text-warning' : 'text-success'} hint={order.paymentCollectedAt ? `Collected ${formatDateTime(order.paymentCollectedAt)}` : undefined}>{order.paymentStatus === 'COLLECTED' ? 'Collected' : order.orderStatus === 'CANCELLED' ? 'Not needed' : `${formatCurrency(order.grandTotalPaise)} to collect`}</Fact>
+      <Fact icon="returns" label="Payment" tone={due ? 'text-warning' : 'text-success'} hint={paymentHint}>{order.paymentStatus === 'COLLECTED' ? 'Paid in full' : order.orderStatus === 'CANCELLED' ? 'Not needed' : `${formatCurrency(owed)} due`}</Fact>
       <Fact icon="location" label="Deliver to" hint={`${address.city} - ${address.pincode}`}>{address.area}</Fact>
       <Fact icon="bell" label={delivered ? 'Delivered in' : isOpen ? 'Open for' : 'Placed'} hint={formatDateTime(order.createdAt)}>
         {delivered ? spanText(new Date(delivered.createdAt) - new Date(order.createdAt)) : isOpen ? spanText(now - new Date(order.createdAt).getTime()) : formatDateTime(order.createdAt)}
@@ -195,12 +199,14 @@ function nextStep(order) {
     case 'PACKED':
       return { icon: 'delivery', title: 'Ready to leave the shop', hint: 'Print the bill and send it out for delivery.' };
     case 'OUT_FOR_DELIVERY':
-      return { icon: 'delivery', title: 'Out for delivery', hint: `Collect ${formatCurrency(order.grandTotalPaise)} in cash, then record the delivery and the payment.` };
+      return (order.amountDuePaise ?? order.grandTotalPaise) > 0
+        ? { icon: 'delivery', title: 'Out for delivery', hint: `Collect ${formatCurrency(order.amountDuePaise ?? order.grandTotalPaise)} in cash, then record the delivery and the payment.` }
+        : { icon: 'delivery', title: 'Out for delivery', hint: 'Already paid in full: nothing to collect. Record the delivery when it is done.' };
     case 'DELIVERY_FAILED':
       return { icon: 'alert', title: 'Delivery failed', hint: 'Send it out again, or cancel the order.' };
     case 'DELIVERED':
       return order.paymentStatus === 'PENDING'
-        ? { icon: 'returns', title: 'Delivered, cash not yet recorded', hint: `${formatCurrency(order.grandTotalPaise)} is still to be marked as collected.` }
+        ? { icon: 'returns', title: 'Delivered, cash not yet recorded', hint: `${formatCurrency(order.amountDuePaise ?? order.grandTotalPaise)} is still to be marked as collected.` }
         : { icon: 'check', title: 'Order complete', hint: 'Delivered, with nothing left to collect.' };
     default: {
       const label = statusLabel(order);
@@ -298,34 +304,7 @@ function OrderDetailContent({ order, reload }) {
           </div>
 
           <div className="min-w-0 space-y-6">
-            <Card title="Payment">
-              <div className="mb-4 flex items-center justify-between gap-3 rounded-xl bg-bg px-4 py-3">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wider text-muted">Amount</p>
-                  <p className="text-2xl font-bold tabular-nums text-fg">{formatCurrency(order.grandTotalPaise)}</p>
-                </div>
-                <PaymentStatusBadge status={order.paymentStatus} />
-              </div>
-              <dl className="space-y-3">
-                <DetailRow label="Method">Cash on Delivery</DetailRow>
-                {order.paymentCollectedAt ? (
-                  <DetailRow label="Collected">{formatDateTime(order.paymentCollectedAt)}</DetailRow>
-                ) : null}
-              </dl>
-
-              {!order.canCollectPayment && order.paymentStatus === 'PENDING' ? (
-                <p className="mt-4 text-xs text-muted">
-                  Cash can be recorded once the order is out for delivery or delivered.
-                </p>
-              ) : null}
-
-              {order.paymentStatus === 'COLLECTED' ? (
-                <div className="mt-4">
-                  <UndoCashAction order={order} onChanged={reload} />
-                </div>
-              ) : null}
-
-            </Card>
+            <OrderPaymentsCard order={order} onChanged={reload} />
 
             <OrderRiderCard key={`${order.rider?.id ?? 'none'}:${order.riderHistory?.length ?? 0}`} order={order} onChanged={reload} />
 

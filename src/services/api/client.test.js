@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError, describeApiError } from '@/services/api/api-error';
-import { apiRequest, setUnauthorizedHandler, toApiError } from '@/services/api/client';
+import { apiDownload, apiRequest, setUnauthorizedHandler, toApiError } from '@/services/api/client';
 
 const json = (status, body) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -172,5 +172,56 @@ describe('toApiError and describeApiError', () => {
       error: { code: 'ORIGIN_NOT_ALLOWED', message: 'This request did not come from the admin panel.' },
     });
     expect(describeApiError(error)).toMatch(/CORS_ORIGINS/);
+  });
+});
+
+describe('apiDownload', () => {
+  /** A stand-in for the page, enough to see the file being saved. */
+  function stubDocument() {
+    const link = { click: vi.fn(), remove: vi.fn() };
+    const body = { append: vi.fn() };
+    vi.stubGlobal('document', { createElement: vi.fn(() => link), body });
+    return { link, body };
+  }
+
+  it('fetches with the sign-in cookie and saves the file under the server\'s name', async () => {
+    const fetchMock = stubFetch(async () => new Response(new Uint8Array([80, 75, 3, 4]), {
+      status: 200,
+      headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': 'attachment; filename="doorkart-cash-2026-12-17.xlsx"' },
+    }));
+    const { link, body } = stubDocument();
+
+    const name = await apiDownload('/cash/daily/export', { query: { date: '2026-12-17' } });
+
+    expect(name).toBe('doorkart-cash-2026-12-17.xlsx');
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(String(url)).toBe('/api/v1/admin/cash/daily/export?date=2026-12-17');
+    expect(init?.credentials).toBe('include');
+    expect(link.download).toBe('doorkart-cash-2026-12-17.xlsx');
+    expect(String(link.href)).toMatch(/^blob:/);
+    expect(body.append).toHaveBeenCalledWith(link);
+    expect(link.click).toHaveBeenCalledOnce();
+    expect(link.remove).toHaveBeenCalledOnce();
+  });
+
+  it('turns a refusal into the usual error, without saving anything', async () => {
+    stubFetch(async () => json(400, { success: false, error: { code: 'VALIDATION_ERROR', message: 'Choose a period of at most one year' } }));
+    const { link } = stubDocument();
+
+    const failure = await apiDownload('/riders/r1/history/export').catch((error) => error);
+
+    expect(failure).toBeInstanceOf(ApiError);
+    expect(failure.message).toBe('Choose a period of at most one year');
+    expect(link.click).not.toHaveBeenCalled();
+  });
+
+  it('ends the session on 401, like every other request', async () => {
+    stubFetch(async () => json(401, { success: false, error: { code: 'UNAUTHENTICATED', message: 'Please sign in to continue.' } }));
+    stubDocument();
+    const onUnauthorized = vi.fn();
+    setUnauthorizedHandler(onUnauthorized);
+
+    await expect(apiDownload('/cash/daily/export')).rejects.toBeInstanceOf(ApiError);
+    expect(onUnauthorized).toHaveBeenCalledOnce();
   });
 });

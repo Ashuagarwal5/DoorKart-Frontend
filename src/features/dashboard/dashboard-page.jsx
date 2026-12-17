@@ -349,6 +349,15 @@ function CashSummary({ data }) {
           <dt className="flex-1 text-muted">Pending</dt>
           <dd className="font-semibold tabular-nums text-fg">{formatCurrency(pending)}</dd>
         </div>
+        {data.cashWithRidersPaise === undefined ? null : (
+          <div className="flex items-center gap-2">
+            <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-warning" />
+            <dt className="flex-1 text-muted">
+              <Link href="/riders" className="hover:text-primary hover:underline">With riders, not handed in</Link>
+            </dt>
+            <dd className="font-semibold tabular-nums text-fg">{formatCurrency(data.cashWithRidersPaise)}</dd>
+          </div>
+        )}
       </dl>
     </DashboardCard>
   );

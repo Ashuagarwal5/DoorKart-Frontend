@@ -30,6 +30,19 @@ function parse(iso) {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+// "2026-12-17": the Canadian English format is the ISO day, here computed in shop time.
+const dayKeyFormat = new Intl.DateTimeFormat('en-CA', { timeZone: SHOP_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
+
+/** The shop's calendar day (IST) as YYYY-MM-DD, the form the backend's day filters take. */
+export function shopDayKey(date = new Date()) {
+  return dayKeyFormat.format(date);
+}
+
+/** "2026-12-17" -> "17 Dec 2026". */
+export function formatDayKey(day) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(day ?? '') ? dateFormat.format(new Date(`${day}T12:00:00+05:30`)) : '—';
+}
+
 /** "5 Oct 2026, 1:30 am", or "—" when there is no value. */
 export function formatDateTime(iso) {
   const date = parse(iso);

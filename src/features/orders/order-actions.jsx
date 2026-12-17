@@ -4,6 +4,7 @@ import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Dropdown } from '@/components/ui/dropdown';
 import { useToast } from '@/components/ui/toast';
 import { Icon } from '@/components/ui/icons';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -191,28 +192,39 @@ export function OrderActions({ order, onChanged, compact = false, quiet = false 
   );
 }
 
+const BY_SHOP = 'shop';
+
 /**
- * "Mark cash collected" for a cash-on-delivery order. It is its own action and is never
- * implied by delivery. It shows only when the server says collection is possible.
+ * "Mark cash collected" for a cash-on-delivery order: the rest of the total, in cash. It is its own action and
+ * is never implied by delivery. It shows only when the server says collection is possible. When the order has a
+ * rider, the admin says who took the cash: a rider's cash counts as theirs until they hand it to the shop.
  */
 export function CollectCashAction({ order, onChanged, compact = false }) {
   const toast = useToast();
   const [isOpen, setIsOpen] = useState(false);
+  const [collector, setCollector] = useState(BY_SHOP);
 
   if (!order.canCollectPayment) {
     return null;
   }
 
+  const due = order.amountDuePaise ?? order.grandTotalPaise;
+  const open = () => {
+    // A rider switched off since can no longer carry cash, so the shop is the starting choice then.
+    setCollector(order.rider && order.rider.isActive !== false ? order.rider.id : BY_SHOP);
+    setIsOpen(true);
+  };
+
   return (
     <>
       {compact ? (
         <Tooltip label="Mark cash collected">
-          <Button variant="primary" size="iconSm" aria-label={`Mark cash collected for ${order.orderNumber}`} onClick={() => setIsOpen(true)}>
+          <Button variant="primary" size="iconSm" aria-label={`Mark cash collected for ${order.orderNumber}`} onClick={open}>
             <Icon name="rupee" className="h-4 w-4" />
           </Button>
         </Tooltip>
       ) : (
-        <Button variant="primary" onClick={() => setIsOpen(true)}>
+        <Button variant="primary" onClick={open}>
           Mark cash collected
         </Button>
       )}
@@ -224,7 +236,7 @@ export function CollectCashAction({ order, onChanged, compact = false }) {
         onClose={() => setIsOpen(false)}
         onConfirm={async (note) => {
           try {
-            await recordCashCollected(order.id, note);
+            await recordCashCollected(order.id, note, collector === BY_SHOP ? undefined : collector);
           } catch (error) {
             if (error instanceof ApiError && error.status === 409) {
               onChanged();
@@ -235,9 +247,17 @@ export function CollectCashAction({ order, onChanged, compact = false }) {
           onChanged();
         }}>
         <p>
-          Confirm that <strong>{formatCurrency(order.grandTotalPaise)}</strong> in cash has been received for{' '}
-          {order.orderNumber}.
+          Confirm that <strong>{formatCurrency(due)}</strong> in cash has been received for {order.orderNumber}
+          {due < order.grandTotalPaise ? <> (the rest of {formatCurrency(order.grandTotalPaise)})</> : null}.
         </p>
+        {order.rider && order.rider.isActive !== false ? (
+          <Dropdown
+            label="Who took the cash?"
+            value={collector}
+            onChange={setCollector}
+            options={[{ value: order.rider.id, label: `${order.rider.name} (rider)` }, { value: BY_SHOP, label: 'The shop (at the counter)' }]}
+          />
+        ) : null}
       </ConfirmDialog>
     </>
   );

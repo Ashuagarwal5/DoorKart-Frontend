@@ -45,12 +45,27 @@ export const changeOrderStatus = (id, status, note) =>
     body: { status, note: note || undefined },
   });
 
-/** Records that the cash for this order was collected (the only payment change that exists). */
-export const recordCashCollected = (id, note) =>
+/**
+ * Records the rest of the order's total as cash received. `collectedByRiderId`: the rider who took it at the
+ * door, so it counts as cash they hold until handed over; left out when the shop took it.
+ */
+export const recordCashCollected = (id, note, collectedByRiderId) =>
   apiRequest(`/orders/${encodeURIComponent(id)}/payment`, {
     method: 'PATCH',
-    body: { paymentStatus: 'COLLECTED', note: note || undefined },
+    body: { paymentStatus: 'COLLECTED', note: note || undefined, collectedByRiderId: collectedByRiderId || undefined },
   });
+
+/** Money received for an order: an advance, part of it, or the rest. Safe to retry with the same requestId. */
+export const receivePayment = (id, body) =>
+  apiRequest(`/orders/${encodeURIComponent(id)}/payments`, { method: 'POST', body });
+
+/** Gives money back before delivery (a reason is required). */
+export const refundAdvance = (id, body) =>
+  apiRequest(`/orders/${encodeURIComponent(id)}/payments/refund-advance`, { method: 'POST', body });
+
+/** Cancels a payment recorded by mistake (super admins only; a reason is required). */
+export const reversePayment = (id, paymentId, body) =>
+  apiRequest(`/orders/${encodeURIComponent(id)}/payments/${encodeURIComponent(paymentId)}/reverse`, { method: 'POST', body });
 
 // ---- Products and inventory -----------------------------------------------------------
 

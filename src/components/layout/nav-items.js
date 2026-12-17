@@ -6,6 +6,8 @@ export const NAV_GROUPS = [
       { href: "/", label: "Dashboard", icon: "dashboard" },
       { href: "/insights", label: "Insights", icon: "insights" },
       { href: "/orders", label: "Orders", icon: "orders" },
+      { href: "/riders", label: "Riders", icon: "rider" },
+      { href: "/cash", label: "Daily cash", icon: "wallet" },
       { href: "/products", label: "Products", icon: "products" },
       { href: "/categories", label: "Categories", icon: "categories" },
       { href: "/inventory", label: "Inventory", icon: "inventory" },

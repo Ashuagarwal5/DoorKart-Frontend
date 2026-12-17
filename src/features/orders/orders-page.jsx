@@ -20,6 +20,8 @@ import { useUrlParams } from '@/hooks/use-url-params';
 import { CollectCashAction, OrderActions } from '@/features/orders/order-actions';
 import { currentEntry, statusLabel } from '@/features/orders/order-timeline';
 import { fetchDashboard, fetchOrderLocations, fetchOrders } from '@/services/api/admin-api';
+import { BulkRiderBar, OrderSelectBox, RIDER_ASSIGNABLE, RiderFilter } from '@/features/orders/order-rider-tools';
+import { fetchRiders } from '@/services/api/riders-api';
 import { cn } from '@/utils/cn';
 import { formatDateTime } from '@/utils/date';
 import { ReturnBadge } from '@/features/returns/return-badge';
@@ -37,6 +39,7 @@ const ADDRESS_FILTERS = [
   { key: 'pincode', label: 'Pincode', list: 'pincodes', any: 'Any pincode' },
 ];
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const RIDER_PATTERN = /^[A-Za-z0-9_-]{1,100}$/;
 
 const pad = (value) => String(value).padStart(2, '0');
 /** A day as the YYYY-MM-DD text the orders filter uses, in this computer's time zone. */
@@ -80,21 +83,30 @@ const ICON_LINK = 'flex h-8 w-8 items-center justify-center rounded-md border bo
 
 const initials = (name) => name.trim().split(/\s+/).slice(0, 2).map((part) => part.charAt(0)).join('').toUpperCase();
 
-const columnsFor = (onChanged) => [
+// `selection`: the tick boxes for giving several orders to a rider at once.
+const columnsFor = (onChanged, selection) => [
   {
     key: 'order',
     header: 'Order',
     cell: (order) => (
-      <div>
-        <Link href={`/orders/${order.id}`} className="whitespace-nowrap font-mono text-[13px] font-semibold text-primary hover:underline">
-          {order.orderNumber}
-        </Link>
-        <p className="mt-0.5 whitespace-nowrap text-xs font-normal text-muted">{formatDateTime(order.createdAt)}</p>
-        {OPEN_STATUSES.includes(order.orderStatus) ? (
-          <p className={cn('mt-0.5 whitespace-nowrap text-[11px] font-semibold', order.orderStatus === 'PLACED' && Date.now() - new Date(order.createdAt).getTime() > 30 * 60000 ? 'text-danger' : 'text-muted')}>
-            {order.orderStatus === 'PLACED' ? 'Waiting ' : 'Placed '}{timeAgo(order.createdAt)}
-          </p>
-        ) : null}
+      <div className="flex items-start gap-2.5">
+        {selection ? <span className="pt-0.5"><OrderSelectBox order={order} checked={selection.ids.includes(order.id)} onToggle={selection.toggle} /></span> : null}
+        <div>
+          <Link href={`/orders/${order.id}`} className="whitespace-nowrap font-mono text-[13px] font-semibold text-primary hover:underline">
+            {order.orderNumber}
+          </Link>
+          <p className="mt-0.5 whitespace-nowrap text-xs font-normal text-muted">{formatDateTime(order.createdAt)}</p>
+          {OPEN_STATUSES.includes(order.orderStatus) ? (
+            <p className={cn('mt-0.5 whitespace-nowrap text-[11px] font-semibold', order.orderStatus === 'PLACED' && Date.now() - new Date(order.createdAt).getTime() > 30 * 60000 ? 'text-danger' : 'text-muted')}>
+              {order.orderStatus === 'PLACED' ? 'Waiting ' : 'Placed '}{timeAgo(order.createdAt)}
+            </p>
+          ) : null}
+          {order.rider ? (
+            <p className="mt-0.5 flex items-center gap-1 whitespace-nowrap text-[11px] text-muted">
+              <Icon name="rider" className="h-3 w-3" /> {order.rider.name}
+            </p>
+          ) : null}
+        </div>
       </div>
     ),
   },
@@ -176,7 +188,11 @@ export function OrdersPage() {
     pincode: url.get('pincode') || undefined,
     from: DAY_PATTERN.test(url.get('from')) ? url.get('from') : undefined,
     to: DAY_PATTERN.test(url.get('to')) ? url.get('to') : undefined,
+    // A rider's id, or "none" for orders nobody has yet.
+    riderId: RIDER_PATTERN.test(url.get('rider')) ? url.get('rider') : undefined,
   };
+  const riders = useApiQuery('riders', fetchRiders);
+  const riderList = riders.data ?? [];
   // All-time totals per status, for the numbers on the filter buttons.
   const counts = useApiQuery('order-counts', fetchDashboard);
   const byStatus = counts.data?.ordersByStatus;
@@ -185,8 +201,17 @@ export function OrdersPage() {
     return status ? byStatus[status] ?? 0 : Object.values(byStatus).reduce((sum, value) => sum + value, 0);
   };
   const locations = useApiQuery('order-locations', fetchOrderLocations);
-  const query = useApiQuery(`orders:${JSON.stringify(filters)}`, () => fetchOrders(filters));
-  const hasFilters = Boolean(filters.returnStatus || filters.closedBy || filters.area || filters.city || filters.pincode || filters.status || filters.paymentStatus || filters.search || filters.from || filters.to);
+  const queryKey = `orders:${JSON.stringify(filters)}`;
+  const query = useApiQuery(queryKey, () => fetchOrders(filters));
+  const hasFilters = Boolean(filters.returnStatus || filters.closedBy || filters.area || filters.city || filters.pincode || filters.status || filters.paymentStatus || filters.search || filters.from || filters.to || filters.riderId);
+  // Ticked orders belong to the list they were ticked in: another filter or page starts with none.
+  const [picked, setPicked] = useState({ key: '', ids: [] });
+  const pickedIds = picked.key === queryKey ? picked.ids : [];
+  const selection = {
+    ids: pickedIds,
+    toggle: (id) => setPicked({ key: queryKey, ids: pickedIds.includes(id) ? pickedIds.filter((other) => other !== id) : [...pickedIds, id] }),
+  };
+  const riderName = filters.riderId === 'none' ? 'No rider yet' : riderList.find((rider) => rider.id === filters.riderId)?.name ?? 'Selected rider';
 
   const activeChips = [
     filters.search && { label: `Search: ${filters.search}`, clear: () => { setSearchResetKey((key) => key + 1); url.set({ search: '' }); } },
@@ -197,6 +222,7 @@ export function OrdersPage() {
     filters.area && { label: `Area: ${filters.area}`, clear: () => url.set({ area: '' }) },
     filters.city && { label: `City: ${filters.city}`, clear: () => url.set({ city: '' }) },
     filters.pincode && { label: `Pincode: ${filters.pincode}`, clear: () => url.set({ pincode: '' }) },
+    filters.riderId && { label: `Rider: ${riderName}`, clear: () => url.set({ rider: '' }) },
   ].filter(Boolean);
 
   return (
@@ -254,6 +280,7 @@ export function OrdersPage() {
             options={[{ value: '', label: 'All statuses' }, ...ORDER_STATUSES.map((status) => ({ value: status, label: ORDER_STATUS_LABEL[status] })), ...Object.entries(CLOSED_BY).map(([value, label]) => ({ value, label }))]} />
           <Dropdown label="Payment" className="w-full sm:w-40" value={filters.paymentStatus ?? ''} onChange={(value) => url.set({ paymentStatus: value })}
             options={[{ value: '', label: 'Any payment' }, ...PAYMENT_FILTERS.map((status) => ({ value: status, label: PAYMENT_STATUS_LABEL[status] }))]} />
+          <RiderFilter value={filters.riderId} riders={riderList} onChange={(value) => url.set({ rider: value })} />
           <Dropdown label="Returns & refunds" className="w-full sm:w-52" value={filters.returnStatus ?? ''} onChange={(value) => url.set({ returnStatus: value })}
             options={[{ value: '', label: 'No filter' }, ...Object.entries(RETURN_FILTERS).map(([value, label]) => ({ value, label }))]} />
           {ADDRESS_FILTERS.map(({ key, label, list, any }) => {
@@ -297,7 +324,7 @@ export function OrdersPage() {
               variant="ghost"
               onClick={() => {
                 setSearchResetKey((key) => key + 1);
-                url.set({ status: '', closedBy: '', returnStatus: '', paymentStatus: '', search: '', area: '', city: '', pincode: '', from: '', to: '' });
+                url.set({ status: '', closedBy: '', returnStatus: '', paymentStatus: '', search: '', area: '', city: '', pincode: '', from: '', to: '', rider: '' });
               }}>
               Clear all
             </Button>
@@ -319,10 +346,20 @@ export function OrdersPage() {
         }>
         {(data) => (
           <>
+            {pickedIds.length > 0 ? (
+              <BulkRiderBar
+                selected={data.items.filter((order) => pickedIds.includes(order.id))}
+                selectableCount={data.items.filter((order) => RIDER_ASSIGNABLE.includes(order.orderStatus)).length}
+                riders={riderList}
+                onSelectAll={() => setPicked({ key: queryKey, ids: data.items.filter((order) => RIDER_ASSIGNABLE.includes(order.orderStatus)).map((order) => order.id) })}
+                onClear={() => setPicked({ key: queryKey, ids: [] })}
+                onDone={() => { setPicked({ key: queryKey, ids: [] }); query.reload(); riders.reload(); }}
+              />
+            ) : null}
             <DataTable
               caption="Orders"
               stickyHeader="below-bar"
-              columns={columnsFor(() => { query.reload(); counts.reload(); })}
+              columns={columnsFor(() => { query.reload(); counts.reload(); }, selection)}
               rows={data.items}
               getKey={(order) => order.id}
               footer={<Pagination className="" pagination={data.pagination} onPageChange={(page) => url.set({ page })} onLimitChange={(limit) => url.set({ limit })} />}

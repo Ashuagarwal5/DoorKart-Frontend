@@ -86,6 +86,42 @@ export async function apiRequest(path, options = {}) {
   return payload.data;
 }
 
+/**
+ * Downloads a file (an Excel export) through the same signed-in route as every other request, then saves it
+ * under the name the server gives. A refusal comes back as the same ApiError as anywhere else, so the screen
+ * can show its message instead of the browser opening an error page.
+ */
+export async function apiDownload(path, options = {}) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 60_000);
+  let response;
+  let body;
+  try {
+    response = await fetch(buildUrl(path, options.query), { credentials: 'include', signal: controller.signal });
+    body = response.ok ? await response.blob() : await response.json().catch(() => undefined);
+  } catch {
+    throw controller.signal.aborted
+      ? new ApiError('TIMEOUT', 'The download timed out.')
+      : new ApiError('NETWORK_ERROR', 'The server could not be reached.');
+  } finally {
+    clearTimeout(timeout);
+  }
+  if (!response.ok) {
+    if (response.status === 401) onUnauthorized?.();
+    throw toApiError(response.status, body);
+  }
+  const named = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '');
+  const filename = named?.[1] ?? options.filename ?? 'download';
+  const url = URL.createObjectURL(body);
+  const link = Object.assign(document.createElement('a'), { href: url, download: filename });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  // Give the browser a moment to start saving before the file's address is released.
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  return filename;
+}
+
 /** Builds the error from the backend's `{ success: false, error: { code, message, details } }`. */
 export function toApiError(status, payload) {
   const error =
