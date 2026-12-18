@@ -49,8 +49,8 @@ export const TEMPLATE_SUGGESTIONS = {
     body: 'Your refund for order {order_number} has been paid. Reference: {refund_reference}.',
   },
   RETURN_REQUESTED: {
-    title: 'Return opened for {order_number}',
-    body: 'We have opened return {return_id} for your order. We will update you soon.',
+    title: 'Return request received',
+    body: 'We have received return {return_id} for order {order_number} ({return_items}). We will review it and update you soon.',
   },
   RETURN_APPROVED: {
     title: 'Return approved',
@@ -74,7 +74,7 @@ export const TEMPLATE_SUGGESTIONS = {
   },
   RETURN_REJECTED: {
     title: 'Update on your return',
-    body: 'Return {return_id} for order {order_number} could not be approved. Call {support_phone} if you need help.',
+    body: 'Return {return_id} for order {order_number} could not be approved. {return_rejection_reason} Call {support_phone} if you need help.',
   },
   RETURN_COMPLETED: {
     title: 'Return completed',

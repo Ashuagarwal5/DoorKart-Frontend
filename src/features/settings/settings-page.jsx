@@ -10,7 +10,7 @@ export function SettingsPage() {
     <>
       <PageHeader
         title="Settings"
-        description="Your shop's contact details, unconfirmed orders, how customers sign in, the email server and reviews."
+        description="Your shop's contact details, unconfirmed orders, returns, how customers sign in, the email server and reviews."
         actions={
           <Link className={buttonClass({ size: 'sm' })} href="/notifications/firebase">
             <Icon name="bell" className="h-4 w-4" /> Push notification settings

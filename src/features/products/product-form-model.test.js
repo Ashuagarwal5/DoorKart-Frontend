@@ -68,6 +68,11 @@ describe('toCreateInput', () => {
     });
   });
 
+  it('makes a new product returnable unless switched off', () => {
+    expect(toCreateInput(filled()).isReturnable).toBe(true);
+    expect(toCreateInput(filled({ isReturnable: false })).isReturnable).toBe(false);
+  });
+
   it('never asks a combo to take backorders', () => {
     expect(toCreateInput(filled({ kind: 'COMBO', allowBackorder: true })).allowBackorder).toBe(false);
   });
@@ -88,6 +93,13 @@ describe('toUpdateInput', () => {
   it('sends nothing for fields an older server did not return', () => {
     const olderProduct = Object.fromEntries(Object.entries(product).filter(([key]) => !['brand', 'allowBackorder', 'gstRatePercent'].includes(key)));
     expect(toUpdateInput({ ...initialValues(olderProduct), sellingPrice: '799' }, olderProduct)).toEqual({ sellingPricePaise: 79900 });
+  });
+
+  it('sends the Returnable switch only when it was changed', () => {
+    expect(toUpdateInput({ ...initialValues(product), isReturnable: false }, product)).toEqual({ isReturnable: false });
+    const notReturnable = { ...product, isReturnable: false };
+    expect(toUpdateInput(initialValues(notReturnable), notReturnable)).toEqual({});
+    expect(toUpdateInput({ ...initialValues(notReturnable), isReturnable: true }, notReturnable)).toEqual({ isReturnable: true });
   });
 
   it('sends only the changed fields, including cleared ones', () => {

@@ -34,6 +34,11 @@ function NavPill({ href, stats, active }) {
   if (href === '/inventory' && stats.lowStock > 0) {
     return <span aria-label={`${stats.lowStock} products low on stock`} className={cn(pill, 'bg-danger-soft text-danger')}>{stats.lowStock}</span>;
   }
+  // New requests from customers come first: they wait for the shop's decision.
+  if (href === '/returns' && stats.customerReturnRequests > 0) {
+    const label = `${stats.customerReturnRequests} return request${stats.customerReturnRequests === 1 ? '' : 's'} from customers to review`;
+    return <span aria-label={label} title={label} className={cn(pill, 'bg-primary text-on-primary')}>{stats.customerReturnRequests}</span>;
+  }
   if (href === '/returns' && stats.openReturns > 0) {
     return <span aria-label={`${stats.openReturns} return or refund cases need attention`} className={cn(pill, 'bg-warning-soft text-warning')}>{stats.openReturns}</span>;
   }

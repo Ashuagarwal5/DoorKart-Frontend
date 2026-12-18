@@ -22,7 +22,7 @@ export const STEPS = [
   { title: 'Media & contents', fields: ['images', 'comboComponents'] },
   {
     title: 'Pricing, stock & visibility',
-    fields: ['mrpPaise', 'sellingPricePaise', 'salePricePaise', 'saleStartsAt', 'saleEndsAt', 'procurementCostPaise', 'gstRatePercent', 'hsnCode', 'stockQuantity', 'lowStockThreshold', 'allowBackorder', 'weightGrams', 'lengthMm', 'widthMm', 'heightMm'],
+    fields: ['mrpPaise', 'sellingPricePaise', 'salePricePaise', 'saleStartsAt', 'saleEndsAt', 'procurementCostPaise', 'gstRatePercent', 'hsnCode', 'stockQuantity', 'lowStockThreshold', 'allowBackorder', 'isReturnable', 'weightGrams', 'lengthMm', 'widthMm', 'heightMm'],
   },
 ];
 
@@ -30,7 +30,7 @@ export const FIELD_LABELS = {
   name: 'Name', description: 'Description', categoryId: 'Category', sku: 'SKU', slug: 'Product URL', brand: 'Brand',
   images: 'Photos and videos', comboComponents: 'Combo contents',
   mrpPaise: 'MRP', sellingPricePaise: 'Selling price', salePricePaise: 'Sale price', saleStartsAt: 'Sale start', saleEndsAt: 'Sale end', procurementCostPaise: 'Cost price', gstRatePercent: 'GST slab', hsnCode: 'HSN code',
-  stockQuantity: 'Opening stock', lowStockThreshold: 'Low stock alert', allowBackorder: 'Out-of-stock behaviour',
+  stockQuantity: 'Opening stock', lowStockThreshold: 'Low stock alert', allowBackorder: 'Out-of-stock behaviour', isReturnable: 'Returns',
   weightGrams: 'Weight', lengthMm: 'Length', widthMm: 'Width', heightMm: 'Height',
 };
 
@@ -82,6 +82,8 @@ export function initialValues(product) {
     openingStock: '0',
     lowStockThreshold: product ? String(product.lowStockThreshold) : '5',
     allowBackorder: product?.allowBackorder ?? false,
+    // Returnable unless the shop says otherwise (also for a server that does not send it yet).
+    isReturnable: product?.isReturnable ?? true,
     weight: numberInput(product?.weightGrams),
     length: mmToCmInput(product?.lengthMm),
     width: mmToCmInput(product?.widthMm),
@@ -227,6 +229,7 @@ export function toCreateInput(values) {
     stockQuantity: isCombo ? 0 : Number(values.openingStock),
     lowStockThreshold: isCombo ? 0 : Number(values.lowStockThreshold),
     allowBackorder: isCombo ? false : values.allowBackorder,
+    isReturnable: values.isReturnable,
     weightGrams: parseWholeNumber(values.weight) ?? null,
     lengthMm: parseCmToMm(values.length) ?? null,
     widthMm: parseCmToMm(values.width) ?? null,
@@ -240,7 +243,7 @@ export function toCreateInput(values) {
 
 const UPDATABLE_FIELDS = [
   'name', 'description', 'categoryId', 'brand', 'sku', 'mrpPaise', 'sellingPricePaise', 'procurementCostPaise',
-  'gstRatePercent', 'hsnCode', 'lowStockThreshold', 'allowBackorder', 'weightGrams', 'lengthMm', 'widthMm', 'heightMm',
+  'gstRatePercent', 'hsnCode', 'lowStockThreshold', 'allowBackorder', 'isReturnable', 'weightGrams', 'lengthMm', 'widthMm', 'heightMm',
   'isFeatured', 'isNew', 'isActive',
 ];
 

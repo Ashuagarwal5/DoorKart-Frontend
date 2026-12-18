@@ -24,12 +24,13 @@ import { cn } from '@/utils/cn';
 const GROUP_META = {
   shop: { icon: 'location', title: 'Shop details' },
   orders: { icon: 'orders', title: 'Orders' },
+  returns: { icon: 'returns', title: 'Returns' },
   signin: { icon: 'lock', title: 'Customer sign-in' },
   email: { icon: 'send', title: 'Email server' },
   google: { icon: 'key', title: 'Google sign-in' },
   reviews: { icon: 'star', title: 'Reviews' },
 };
-const GROUP_ORDER = ['shop', 'orders', 'signin', 'email', 'google', 'reviews'];
+const GROUP_ORDER = ['shop', 'orders', 'returns', 'signin', 'email', 'google', 'reviews'];
 const STATUS_TONE = { success: 'text-success', warning: 'text-warning', danger: 'text-danger', neutral: 'text-muted' };
 
 /** Common providers: filling host, port and SSL is where most setups go wrong. */
@@ -113,6 +114,10 @@ function groupStatus(group, values, view) {
       return on('orders.autoCancelEnabled')
         ? { text: `Unconfirmed orders cancelled after ${values['orders.autoCancelHours'] || '48'} h`, tone: 'success' }
         : { text: 'Unconfirmed orders are never cancelled automatically', tone: 'warning' };
+    case 'returns':
+      return on('returns.customerRequestsEnabled')
+        ? { text: `Customers can ask within ${values['returns.windowDays'] || '7'} days of delivery`, tone: 'success' }
+        : { text: 'Customers cannot ask in the app', tone: 'neutral' };
     case 'reviews':
       if (!on('reviews.enabled')) return { text: 'Off', tone: 'neutral' };
       return { text: on('reviews.requireApproval') ? 'On, approved by you first' : 'On, published straight away', tone: 'success' };

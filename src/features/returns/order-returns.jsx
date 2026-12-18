@@ -23,7 +23,7 @@ import { formatCurrency, paiseToRupeeInput, parseRupeesToPaise } from '@/utils/m
 import { randomId } from '@/utils/random-id';
 import { parseLocalInput, toLocalInput } from '@/utils/sale';
 
-import { RETURN_KIND_LABEL, RETURN_STATUS_TONE, refundOwed, shopDay, shopDayOf } from './return-labels';
+import { CUSTOMER_REASON_LABEL, REQUESTED_BY_LABEL, RETURN_KIND_LABEL, RETURN_STATUS_TONE, refundOwed, shopDay, shopDayOf } from './return-labels';
 import { useReturnMutation } from './use-return-mutation';
 
 /** What each case type means, for the type picker. */
@@ -32,11 +32,12 @@ const KIND_INFO = {
   REFUND_ONLY: { icon: 'rupee', text: 'Cash back only; nothing is returned.' },
   RETURN_ONLY: { icon: 'products', text: 'Goods come back with no refund, e.g. an exchange.' },
 };
-const STATUS_TEXT = { REQUESTED: 'Needs review', APPROVED: 'In progress', REJECTED: 'Rejected', COMPLETED: 'Completed' };
+const STATUS_TEXT = { REQUESTED: 'Needs review', APPROVED: 'In progress', REJECTED: 'Rejected', COMPLETED: 'Completed', WITHDRAWN: 'Withdrawn by the customer' };
 const EVENT_TEXT = {
   REQUEST: 'Request recorded',
   APPROVE: 'Approved',
   REJECT: 'Rejected',
+  WITHDRAW: 'Withdrawn by the customer in the app',
   SCHEDULE_PICKUP: 'Pickup planned',
   PICKUP_FAILED: 'Pickup missed',
   PICK_UP: 'Picked up from the customer',
@@ -46,6 +47,8 @@ const EVENT_TEXT = {
   COMPLETE: 'Case closed',
 };
 const QUICK_REASONS = ['Damaged on arrival', 'Wrong item delivered', 'Not as described', 'Customer changed mind', 'Missing parts'];
+/** Ready-made reasons the customer may be told when a case is rejected. */
+const CUSTOMER_REJECT_REASONS = ['The item has been used.', 'Parts or packaging are missing.', 'The damage is not covered by our returns policy.', 'This item cannot be returned.'];
 const MISSED_REASONS = ['Customer not at home', 'Phone not answered', 'Customer asked for another day', 'Could not find the address', 'Customer refused to hand it over'];
 const NO_ONE = '';
 const OTHER_PERSON = 'other';
@@ -127,6 +130,12 @@ function MoneySummary({ summary }) {
  * order: a refund paid at the door is done before the goods are inspected at the shop.
  */
 function caseSteps(row) {
+  if (row.status === 'WITHDRAWN') {
+    return [
+      { label: 'Requested', at: row.createdAt, done: true },
+      { label: 'Withdrawn', at: row.withdrawnAt, done: true, bad: true },
+    ];
+  }
   if (row.status === 'REJECTED') {
     return [
       { label: 'Requested', at: row.createdAt, done: true },
@@ -180,6 +189,12 @@ function CaseProgress({ row }) {
 function CaseFacts({ row }) {
   const facts = [];
   const open = row.status === 'APPROVED';
+  if (row.status === 'WITHDRAWN') {
+    facts.push({ icon: 'info', tone: 'text-muted', text: `The customer withdrew this request in the app on ${formatDateTime(row.withdrawnAt)}. Nothing was collected or refunded.` });
+  }
+  if (row.status === 'REJECTED' && row.customerRejectionReason) {
+    facts.push({ icon: 'info', tone: 'text-fg', text: `The customer was told: “${row.customerRejectionReason}”` });
+  }
   if (open && row.goodsStage === 'PICKUP_SCHEDULED') {
     const overdue = shopDayOf(row.pickupScheduledFor) < shopDay(0);
     facts.push({
@@ -234,6 +249,7 @@ function ReturnCaseCard({ row, reload }) {
           <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-fg">
             {RETURN_KIND_LABEL[row.kind]}
             <Badge tone={RETURN_STATUS_TONE[row.status]}>{STATUS_TEXT[row.status]}</Badge>
+            {row.requestedBy === 'CUSTOMER' ? <Badge tone="primary">{REQUESTED_BY_LABEL.CUSTOMER}</Badge> : null}
             {row.status === 'APPROVED' && row.refundTiming === 'AT_PICKUP' && !row.refundPaidAt ? <Badge tone="info">Refund at the door</Badge> : null}
           </p>
           <p className="text-[11px] text-muted" title={`Case ${row.id}`}>{caseRef(row.id)} · opened {formatDateTime(row.createdAt)}</p>
@@ -247,7 +263,7 @@ function ReturnCaseCard({ row, reload }) {
       <div className="space-y-4 p-4">
         <CaseProgress row={row} />
 
-        <blockquote className="whitespace-pre-wrap break-words rounded-lg border-l-4 border-line bg-bg px-3 py-2 text-sm text-fg">{row.reason}</blockquote>
+        <CaseReason row={row} />
 
         <CaseFacts row={row} />
 
@@ -269,9 +285,11 @@ function ReturnCaseCard({ row, reload }) {
             {row.events.map((event) => (
               <li key={event.id} className="relative">
                 <span aria-hidden="true" className="absolute -left-[1.4rem] top-1 h-2.5 w-2.5 rounded-full bg-primary ring-2 ring-surface" />
-                <p className="text-sm font-medium text-fg">{EVENT_TEXT[event.action] ?? event.action}</p>
+                <p className="text-sm font-medium text-fg">{event.action === 'REQUEST' && event.actor === 'CUSTOMER' ? 'Requested by the customer in the app' : (EVENT_TEXT[event.action] ?? event.action)}</p>
                 <p className="text-[11px] text-muted">
-                  {event.performedByName && event.performedByName !== event.adminName
+                  {event.actor === 'CUSTOMER'
+                    ? `${event.adminName} (customer) · ${formatDateTime(event.createdAt)}`
+                    : event.performedByName && event.performedByName !== event.adminName
                     ? `${event.performedByName} · ${formatDateTime(event.performedAt ?? event.createdAt)} · recorded by ${event.adminName}`
                     : `${event.adminName} · ${formatDateTime(event.performedAt ?? event.createdAt)}`}
                 </p>
@@ -282,6 +300,24 @@ function ReturnCaseCard({ row, reload }) {
         </details>
       </div>
     </section>
+  );
+}
+
+/** Why the case exists: the customer's own reason from the app, or the note the shop wrote when opening it. */
+function CaseReason({ row }) {
+  if (row.requestedBy !== 'CUSTOMER') {
+    return <blockquote className="whitespace-pre-wrap break-words rounded-lg border-l-4 border-line bg-bg px-3 py-2 text-sm text-fg">{row.reason}</blockquote>;
+  }
+  return (
+    <div className="rounded-lg border-l-4 border-primary/50 bg-bg px-3 py-2 text-sm">
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">Customer’s reason, from the app</p>
+      <p className="font-medium text-fg">{CUSTOMER_REASON_LABEL[row.customerReason] ?? row.customerReason}</p>
+      {row.customerDetails ? <p className="mt-0.5 whitespace-pre-wrap break-words text-fg">“{row.customerDetails}”</p> : null}
+      <p className="mt-1 text-[11px] text-muted">
+        DoorKart worked out the amount asked for from what the customer paid
+        {row.deliveryRefundPaise > 0 ? `, including the ${formatCurrency(row.deliveryRefundPaise)} delivery charge` : ''}. You can approve less after checking the items.
+      </p>
+    </div>
   );
 }
 
@@ -393,6 +429,8 @@ function CaseActions({ row, reload }) {
   const [confirmed, setConfirmed] = useState(false);
   const [inspection, setInspection] = useState({});
   const [refund, setRefund] = useState(paiseToRupeeInput(row.approvedAmountPaise ?? 0));
+  // What the customer is told when a case is rejected; the note below stays with staff.
+  const [customerReason, setCustomerReason] = useState('');
   const mutation = useReturnMutation((body) => returnAction(row.id, body), () => {
     toast.success('Case updated.');
     reload();
@@ -480,7 +518,7 @@ function CaseActions({ row, reload }) {
         };
       }
       default:
-        return { ...base, action: 'REJECT' };
+        return { ...base, action: 'REJECT', ...(customerReason.trim() ? { customerReason: customerReason.trim() } : {}) };
     }
   };
 
@@ -614,8 +652,29 @@ function CaseActions({ row, reload }) {
           </div>
         ) : null}
 
+        {action === 'REJECT' ? (
+          <div>
+            <TextArea
+              label="Reason shown to the customer (optional)"
+              rows={2}
+              minLength={5}
+              maxLength={300}
+              placeholder="e.g. The item has been used, so it cannot be returned."
+              hint="Shown in the app and in the “Return rejected” notification. Plain text, no links."
+              value={customerReason}
+              onChange={(event) => setCustomerReason(event.target.value)}
+            />
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {CUSTOMER_REJECT_REASONS.map((text) => (
+                <Chip key={text} active={customerReason === text} onClick={() => setCustomerReason(customerReason === text ? '' : text)}>{text}</Chip>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
         <TextArea
-          label={action === 'REJECT' ? 'Why is it rejected?' : action === 'PICKUP_FAILED' ? 'What happened?' : action === 'SCHEDULE_PICKUP' && movingRider ? `Why is it moving from ${row.pickupRider.name}?` : 'Note for the record'}
+          label={action === 'REJECT' ? 'Why is it rejected? (staff only)' : action === 'PICKUP_FAILED' ? 'What happened?' : action === 'SCHEDULE_PICKUP' && movingRider ? `Why is it moving from ${row.pickupRider.name}?` : 'Note for the record'}
+          hint={action === 'REJECT' ? 'Kept in the case history for staff. Never shown to the customer.' : undefined}
           rows={2}
           minLength={3}
           maxLength={1000}
@@ -815,7 +874,7 @@ function RestockAction({ row, itemId, reload }) {
 /** Units of an order line already in a return; an inspected case counts what actually came back. */
 function unitsAlreadyReturned(cases, orderItemId) {
   return cases
-    .filter((row) => row.status !== 'REJECTED')
+    .filter((row) => row.status !== 'REJECTED' && row.status !== 'WITHDRAWN')
     .flatMap((row) => row.items.map((item) => ({ item, received: Boolean(row.receivedAt) })))
     .filter(({ item }) => item.orderItemId === orderItemId)
     .reduce((sum, { item, received }) => sum + (received ? item.receivedQuantity : item.quantity), 0);
@@ -924,7 +983,10 @@ function CreateReturnForm({ data, onSaved }) {
                   <div key={item.id} className="flex flex-wrap items-center gap-3 border-b border-line px-3 py-2 last:border-b-0">
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-fg">{item.productName}{item.packLabel ? <span className="text-muted"> · {item.packLabel}</span> : null}</p>
-                      <p className="text-xs text-muted">{formatCurrency(item.unitPricePaise)} each · {max} of {item.quantity} can be returned</p>
+                      <p className="text-xs text-muted">
+                        {formatCurrency(item.unitPricePaise)} each · {max} of {item.quantity} can be returned
+                        {item.isReturnable === false ? ' · bought as not returnable (customers cannot ask for it in the app)' : ''}
+                      </p>
                     </div>
                     <Stepper label={`Quantity of ${item.productName} to return`} value={qty(item)} max={max} onChange={(value) => setQty(item, value)} />
                   </div>

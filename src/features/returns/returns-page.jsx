@@ -33,7 +33,9 @@ import { formatDateTime } from "@/utils/date";
 import { formatCurrency } from "@/utils/money";
 
 import {
+  CUSTOMER_REASON_LABEL,
   GOODS_STAGE_LABEL,
+  REQUESTED_BY_LABEL,
   RETURN_KIND_LABEL,
   RETURN_STATUS_LABEL,
   RETURN_STATUS_TONE,
@@ -41,7 +43,9 @@ import {
 } from "./return-labels";
 import { StartReturnDialog } from "./start-return-dialog";
 
-const STATUSES = ["REQUESTED", "APPROVED", "COMPLETED", "REJECTED"];
+const STATUSES = ["REQUESTED", "APPROVED", "COMPLETED", "REJECTED", "WITHDRAWN"];
+/** Who opened the case: requested by the customer in the app, or opened by the shop. */
+const SOURCES = ["CUSTOMER", "SHOP"];
 /** Goods filter: "with the customer" covers both waiting and planned pickups. */
 const GOODS_FILTER = {
   WITH_CUSTOMER: "Still with the customer",
@@ -104,6 +108,9 @@ function buildColumns(now) {
           <span className="text-xs text-muted">
             {RETURN_KIND_LABEL[row.kind]}
           </span>
+          {row.requestedBy === "CUSTOMER" ? (
+            <Badge tone="primary">{REQUESTED_BY_LABEL.CUSTOMER}</Badge>
+          ) : null}
         </div>
       ),
     },
@@ -111,14 +118,27 @@ function buildColumns(now) {
       key: "reason",
       header: "Reason",
       className: "hidden lg:table-cell",
-      cell: (row) => (
-        <p
-          className="line-clamp-2 max-w-xs break-words text-sm"
-          title={row.reason}
-        >
-          {row.reason}
-        </p>
-      ),
+      cell: (row) =>
+        row.requestedBy === "CUSTOMER" ? (
+          // The customer's own choice and words, from the app.
+          <div className="max-w-xs text-sm" title={row.customerDetails ?? undefined}>
+            <p className="font-medium text-fg">
+              {CUSTOMER_REASON_LABEL[row.customerReason] ?? row.customerReason}
+            </p>
+            {row.customerDetails ? (
+              <p className="line-clamp-2 break-words text-xs text-muted">
+                “{row.customerDetails}”
+              </p>
+            ) : null}
+          </div>
+        ) : (
+          <p
+            className="line-clamp-2 max-w-xs break-words text-sm"
+            title={row.reason}
+          >
+            {row.reason}
+          </p>
+        ),
     },
     {
       key: "amount",
@@ -287,6 +307,7 @@ export function ReturnsPage() {
     status: oneOf(url.get("status"), STATUSES),
     kind: oneOf(url.get("kind"), Object.keys(RETURN_KIND_LABEL)),
     goodsStage: oneOf(url.get("goods"), Object.keys(GOODS_FILTER)),
+    requestedBy: oneOf(url.get("from"), SOURCES),
     search: url.get("search") || undefined,
   };
   if (clearingSearch && !filters.search) {
@@ -318,11 +339,19 @@ export function ReturnsPage() {
       label: GOODS_FILTER[filters.goodsStage],
       clear: () => url.set({ goods: "" }),
     },
+    filters.requestedBy && {
+      label: REQUESTED_BY_LABEL[filters.requestedBy],
+      clear: () => url.set({ from: "" }),
+    },
   ].filter(Boolean);
   const clearAll = () => {
     setClearingSearch(true);
-    url.set({ status: "", kind: "", goods: "", search: "" });
+    url.set({ status: "", kind: "", goods: "", from: "", search: "" });
   };
+  const showCustomerRequests = () =>
+    url.set({ status: "REQUESTED", from: "CUSTOMER", goods: "" });
+  const customerRequestsShown =
+    filters.status === "REQUESTED" && filters.requestedBy === "CUSTOMER";
   const noCasesAtAll = stats?.total === 0;
 
   return (
@@ -346,8 +375,8 @@ export function ReturnsPage() {
           icon="returns"
           value={stats?.total}
           loading={!stats}
-          active={!filters.status && !filters.goodsStage}
-          onClick={() => url.set({ status: "", goods: "" })}
+          active={!filters.status && !filters.goodsStage && !filters.requestedBy}
+          onClick={() => url.set({ status: "", goods: "", from: "" })}
         />
         <StatCard
           label="To review"
@@ -395,6 +424,23 @@ export function ReturnsPage() {
           onClick={() => url.set({ status: "REJECTED", goods: "" })}
         />
       </div>
+      {stats?.customerRequests > 0 ? (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primary-soft/30 px-4 py-3">
+          <p className="flex items-center gap-2 text-sm text-fg">
+            <Icon name="bell" className="h-4 w-4 text-primary" />
+            <span>
+              <strong>{stats.customerRequests}</strong>{" "}
+              {stats.customerRequests === 1 ? "return request" : "return requests"}{" "}
+              from customers in the app {stats.customerRequests === 1 ? "waits" : "wait"} for your review.
+            </span>
+          </p>
+          {customerRequestsShown ? (
+            <Button onClick={() => url.set({ status: "", from: "" })}>Show all cases</Button>
+          ) : (
+            <Button variant="primary" onClick={showCustomerRequests}>Show them</Button>
+          )}
+        </div>
+      ) : null}
       <TodayPickups />
       {/* One panel under the cards: the cash for a period, then the filters for the list below. */}
       <section
@@ -404,7 +450,7 @@ export function ReturnsPage() {
         <CashSection />
         {noCasesAtAll ? null : (
           <div className="border-t border-line p-3">
-            <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-6">
               <div className="sm:col-span-2">
                 <span
                   aria-hidden="true"
@@ -442,6 +488,18 @@ export function ReturnsPage() {
                   ...Object.entries(RETURN_KIND_LABEL).map(
                     ([value, label]) => ({ value, label }),
                   ),
+                ]}
+              />
+              <Dropdown
+                label="Opened by"
+                value={filters.requestedBy ?? ""}
+                onChange={(value) => url.set({ from: value })}
+                options={[
+                  { value: "", label: "Customer or shop" },
+                  ...SOURCES.map((value) => ({
+                    value,
+                    label: REQUESTED_BY_LABEL[value],
+                  })),
                 ]}
               />
               <Dropdown
@@ -491,7 +549,7 @@ export function ReturnsPage() {
                 <EmptyState
                   icon="returns"
                   title="No cases match"
-                  message="Try a different status, type or search."
+                  message="Try a different status, type, source or search."
                   action={<Button onClick={clearAll}>Clear filters</Button>}
                 />
               ) : (

@@ -371,6 +371,20 @@ export function PricingStep({ values, set, errors, mode, product, pricing, disab
         </FormSection>
       )}
 
+      <FormSection
+        icon="returns"
+        title="Returns"
+        description="Whether customers can ask to return it from the DoorKart app."
+        aside={<Switch checked={values.isReturnable} onChange={(event) => set('isReturnable', event.target.checked)} disabled={disabled} label={values.isReturnable ? 'Returnable' : 'Not returnable'} />}>
+        <p className="text-xs text-muted">
+          {values.isReturnable
+            ? 'Customers can ask for a return within the return window set in Settings.'
+            : 'Customers cannot ask to return it in the app. You can still accept a return from the order page.'}{' '}
+          Orders keep the setting they were placed with, so changing it never affects past purchases.
+        </p>
+        {errors.isReturnable ? <p role="alert" className="mt-1 text-xs font-medium text-danger">{errors.isReturnable}</p> : null}
+      </FormSection>
+
       <FormSection icon="eye" title="Visibility" description="Who can find this in the DoorKart app." aside={<Switch checked={values.isActive} onChange={(event) => set('isActive', event.target.checked)} disabled={disabled} label={values.isActive ? 'Live' : 'Hidden'} />}>
         {!values.isActive ? <p className="mb-3 rounded-lg bg-warning-soft px-3 py-2 text-xs text-warning">Hidden products are saved, but customers cannot see or order them.</p> : null}
         <div className="grid gap-3 sm:grid-cols-2">
