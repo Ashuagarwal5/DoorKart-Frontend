@@ -23,12 +23,13 @@ import { cn } from '@/utils/cn';
  */
 const GROUP_META = {
   shop: { icon: 'location', title: 'Shop details' },
+  orders: { icon: 'orders', title: 'Orders' },
   signin: { icon: 'lock', title: 'Customer sign-in' },
   email: { icon: 'send', title: 'Email server' },
   google: { icon: 'key', title: 'Google sign-in' },
   reviews: { icon: 'star', title: 'Reviews' },
 };
-const GROUP_ORDER = ['shop', 'signin', 'email', 'google', 'reviews'];
+const GROUP_ORDER = ['shop', 'orders', 'signin', 'email', 'google', 'reviews'];
 const STATUS_TONE = { success: 'text-success', warning: 'text-warning', danger: 'text-danger', neutral: 'text-muted' };
 
 /** Common providers: filling host, port and SSL is where most setups go wrong. */
@@ -108,6 +109,10 @@ function groupStatus(group, values, view) {
     case 'google':
       if (filled(values['google.webClientId'])) return { text: 'Web client ID saved', tone: 'success' };
       return on('auth.googleEnabled') ? { text: 'Web client ID missing', tone: 'warning' } : { text: 'Not set up', tone: 'neutral' };
+    case 'orders':
+      return on('orders.autoCancelEnabled')
+        ? { text: `Unconfirmed orders cancelled after ${values['orders.autoCancelHours'] || '48'} h`, tone: 'success' }
+        : { text: 'Unconfirmed orders are never cancelled automatically', tone: 'warning' };
     case 'reviews':
       if (!on('reviews.enabled')) return { text: 'Off', tone: 'neutral' };
       return { text: on('reviews.requireApproval') ? 'On, approved by you first' : 'On, published straight away', tone: 'success' };

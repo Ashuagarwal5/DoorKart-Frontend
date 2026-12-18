@@ -53,6 +53,7 @@ function LostOrders({ insights }) {
         <Lost label="Cancelled by customer" value={cancellations.byCustomer} />
         <Lost label="Cancelled by admin" value={cancellations.byShop} />
         <Lost label="Rejected" value={cancellations.rejected} />
+        {cancellations.expired > 0 ? <Lost label="Cancelled automatically" value={cancellations.expired} /> : null}
         <Lost label="Delivery failed" value={cancellations.failed} />
       </dl>
     </DashboardCard>

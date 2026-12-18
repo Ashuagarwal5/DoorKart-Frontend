@@ -5,7 +5,8 @@ import { ORDER_STATUS_LABEL } from '@/constants/status';
  * It only describes what already happened; what may happen next comes from the server.
  */
 
-const byCustomer = (entry) => entry.byCustomer ?? !entry.changedBy;
+// An automatic entry (an unconfirmed order cancelled after the time set in Settings) has no admin either.
+const byCustomer = (entry) => entry.byCustomer ?? (!entry.changedBy && !entry.automatic);
 
 /** The entry for the status the order is in now. A status can repeat, so the latest one wins. */
 export function currentEntry(order) {
@@ -15,12 +16,13 @@ export function currentEntry(order) {
 /** A cancelled order is "Rejected" when the shop turned it down before ever accepting it. */
 function isRejection(history, index) {
   const entry = history[index];
-  return entry.status === 'CANCELLED' && !byCustomer(entry) && history[index - 1]?.status === 'PLACED';
+  return entry.status === 'CANCELLED' && !byCustomer(entry) && !entry.automatic && history[index - 1]?.status === 'PLACED';
 }
 
 export function entryTitle(history, index) {
   const entry = history[index];
   if (entry.status === 'CANCELLED') {
+    if (entry.automatic) return 'Cancelled automatically';
     if (isRejection(history, index)) return 'Rejected';
     return byCustomer(entry) ? 'Cancelled by customer' : 'Cancelled by admin';
   }
@@ -62,7 +64,7 @@ export function buildTimeline(order) {
       status: entry.status,
       title: entryTitle(history, index),
       at: entry.createdAt,
-      by: byCustomer(entry) ? 'Customer' : entry.changedBy?.name ?? 'Shop',
+      by: entry.automatic ? 'Automatic' : byCustomer(entry) ? 'Customer' : entry.changedBy?.name ?? 'Shop',
       note: entry.note,
     })),
     ...(order.paymentHistory ?? []).map((entry) => ({

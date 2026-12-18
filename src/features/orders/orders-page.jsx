@@ -30,7 +30,7 @@ import { formatCurrency } from '@/utils/money';
 /** The two payment states an admin filters by. REFUNDED cannot happen yet. */
 const PAYMENT_FILTERS = PAYMENT_STATUSES.filter((status) => status !== 'REFUNDED');
 /** Cancelled orders split by who closed them. These have no tab of their own. */
-const CLOSED_BY = { rejected: 'Rejected', customer: 'Cancelled by customer', shop: 'Cancelled by admin' };
+const CLOSED_BY = { rejected: 'Rejected', customer: 'Cancelled by customer', shop: 'Cancelled by admin', expired: 'Cancelled automatically' };
 /** Orders that have a return or refund case, by where the case stands. */
 const RETURN_FILTERS = { any: 'Any return or refund', REQUESTED: 'Return needs review', APPROVED: 'Return in progress', COMPLETED: 'Return completed', REJECTED: 'Return rejected' };
 const ADDRESS_FILTERS = [

@@ -200,11 +200,12 @@ function ReturnsCard({ customer }) {
 
 const PAGE_SIZES = [5, 10, 25];
 /** Dropdown values that mean "cancelled by ...", mapped to the server's `closedBy`. */
-const CANCELLED_BY_FILTER = { by_customer: 'customer', by_admin: 'shop', rejected: 'rejected' };
+const CANCELLED_BY_FILTER = { by_customer: 'customer', by_admin: 'shop', rejected: 'rejected', expired: 'expired' };
 const CANCELLED_BY_OPTIONS = [
   { value: 'by_customer', label: CANCELLED_BY_LABEL.CUSTOMER },
   { value: 'by_admin', label: CANCELLED_BY_LABEL.SHOP },
   { value: 'rejected', label: CANCELLED_BY_LABEL.REJECTED },
+  { value: 'expired', label: CANCELLED_BY_LABEL.EXPIRED },
 ];
 
 /** Every order this customer has placed, a page at a time. */

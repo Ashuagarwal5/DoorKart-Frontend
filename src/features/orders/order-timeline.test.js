@@ -14,6 +14,15 @@ describe('order timeline', () => {
     expect(cancelled([placed, { status: 'CONFIRMED', createdAt: at('10:05'), byCustomer: false }, { status: 'CANCELLED', createdAt: at('10:09'), byCustomer: false }])).toBe('Cancelled by admin');
   });
 
+  it('names an automatic cancellation, from the order page and from the list, and never as the customer', () => {
+    const fromPage = { status: 'CANCELLED', createdAt: at('10:05'), changedBy: null, automatic: true, note: 'Cancelled automatically' };
+    const fromList = { status: 'CANCELLED', createdAt: at('10:05'), byCustomer: false, automatic: true };
+    for (const entry of [fromPage, fromList]) {
+      expect(statusLabel({ orderStatus: 'CANCELLED', statusHistory: [placed, entry] })).toBe('Cancelled automatically');
+    }
+    expect(buildTimeline({ statusHistory: [placed, fromPage] }).at(-1)).toMatchObject({ title: 'Cancelled automatically', by: 'Automatic' });
+  });
+
   it('uses the latest time when a status repeats, and names the repeat', () => {
     const history = ['PLACED', 'CONFIRMED', 'PACKED', 'OUT_FOR_DELIVERY', 'DELIVERY_FAILED', 'OUT_FOR_DELIVERY'].map((status, index) => ({ status, createdAt: at(`1${index}:00`), changedBy: admin }));
     const order = { orderStatus: 'OUT_FOR_DELIVERY', statusHistory: history };

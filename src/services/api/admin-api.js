@@ -163,6 +163,16 @@ export const resetStaffPassword = (id, newPassword, currentPassword) =>
     body: { newPassword, currentPassword },
   });
 
+/**
+ * Ends a sign-in lockout early (super admins only, confirmed with their own password). Only the count kept
+ * per email is cleared; limits counted per address stay, so whoever was guessing is still held back.
+ */
+export const unlockStaffSignIn = (id, currentPassword) =>
+  apiRequest(`/staff/${encodeURIComponent(id)}/unlock-sign-in`, {
+    method: 'POST',
+    body: { currentPassword },
+  });
+
 /** The security audit log (super admins only): newest first, filtered by day, action and staff member. */
 export const fetchSecurityEvents = (filters, signal) =>
   apiRequest('/security-events', { query: { ...filters }, signal });

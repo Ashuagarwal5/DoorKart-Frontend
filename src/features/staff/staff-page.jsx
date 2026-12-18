@@ -21,7 +21,7 @@ import { PasswordConfirmDialog } from '@/features/staff/password-confirm-dialog'
 import { SecurityActivity } from '@/features/staff/security-activity';
 import { useApiQuery } from '@/hooks/use-api-query';
 import { useNow } from '@/hooks/use-now';
-import { fetchStaff, updateStaff } from '@/services/api/admin-api';
+import { fetchStaff, unlockStaffSignIn, updateStaff } from '@/services/api/admin-api';
 import { cn } from '@/utils/cn';
 import { formatDate, formatDateTime } from '@/utils/date';
 import { timeAgo } from '@/utils/customer';
@@ -40,6 +40,8 @@ const STATUS_OPTIONS = [
 const ACTION = 'flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-line bg-surface transition-colors disabled:opacity-50';
 const initials = (name) => name.trim().split(/\s+/).slice(0, 2).map((part) => part.charAt(0)).join('').toUpperCase() || '?';
 const optionLabel = (options, value) => options.find((option) => option.value === value)?.label;
+/** Until when this person's sign-in is locked after too many failed attempts, or null. */
+const lockedUntil = (member, now) => (member.signInLockedUntil && new Date(member.signInLockedUntil) > now ? member.signInLockedUntil : null);
 
 /** Staff logins for the admin panel. Super admins only; the server enforces this too. */
 export function StaffPage() {
@@ -65,6 +67,7 @@ function StaffList({ currentAdminId }) {
   const [deactivating, setDeactivating] = useState(null);
   const [changingRole, setChangingRole] = useState(null);
   const [activating, setActivating] = useState(null);
+  const [unlocking, setUnlocking] = useState(null);
   // Bumped after each staff change, so the Security activity list shows the new entry.
   const [activityKey, setActivityKey] = useState(0);
   const changed = () => {
@@ -133,7 +136,19 @@ function StaffList({ currentAdminId }) {
           <span className="whitespace-nowrap text-sm text-fg">Admin</span>
         ),
     },
-    { key: 'status', header: 'Status', cell: (member) => <ActiveBadge isActive={member.isActive} /> },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (member) => {
+        const until = lockedUntil(member, now);
+        return (
+          <span className="flex flex-col items-start gap-1">
+            <ActiveBadge isActive={member.isActive} />
+            {until ? <Badge tone="danger">Sign-in locked until {formatDateTime(until)}</Badge> : null}
+          </span>
+        );
+      },
+    },
     {
       key: 'last',
       header: 'Last sign-in',
@@ -152,11 +167,22 @@ function StaffList({ currentAdminId }) {
       key: 'actions',
       header: 'Actions',
       align: 'right',
-      cell: (member) =>
-        member.id === currentAdminId ? (
-          <Link href="/profile" className="text-xs font-semibold text-primary hover:underline">Edit in My profile</Link>
+      cell: (member) => {
+        const unlock = lockedUntil(member, now) ? (
+          <Tooltip label="Unlock sign-in">
+            <button type="button" aria-label={`Unlock sign-in for ${member.name}`} onClick={() => setUnlocking(member)} className={cn(ACTION, 'text-danger hover:bg-danger-soft')}>
+              <Icon name="lock" className="h-[18px] w-[18px]" />
+            </button>
+          </Tooltip>
+        ) : null;
+        return member.id === currentAdminId ? (
+          <div className="flex items-center justify-end gap-2">
+            {unlock}
+            <Link href="/profile" className="text-xs font-semibold text-primary hover:underline">Edit in My profile</Link>
+          </div>
         ) : (
           <div className="flex justify-end gap-1.5 md:!flex-nowrap">
+            {unlock}
             <Tooltip label="Reset password">
               <button type="button" aria-label={`Reset password for ${member.name}`} onClick={() => setResetting(member)} className={cn(ACTION, 'text-muted hover:bg-bg hover:text-fg')}>
                 <Icon name="key" className="h-[18px] w-[18px]" />
@@ -182,7 +208,8 @@ function StaffList({ currentAdminId }) {
               </Tooltip>
             )}
           </div>
-        ),
+        );
+      },
     },
   ];
 
@@ -311,6 +338,27 @@ function StaffList({ currentAdminId }) {
         }}>
         <p>
           <strong>{activating?.name}</strong> can sign in again with their existing password.
+        </p>
+      </PasswordConfirmDialog>
+
+      <PasswordConfirmDialog
+        open={unlocking !== null}
+        title="Unlock sign-in?"
+        confirmLabel="Unlock sign-in"
+        onClose={() => setUnlocking(null)}
+        onConfirm={async (currentPassword) => {
+          if (!unlocking) return;
+          await unlockStaffSignIn(unlocking.id, currentPassword);
+          toast.success(`${unlocking.name} can sign in again now.`);
+          changed();
+        }}>
+        <p>
+          <strong>{unlocking?.name}</strong> was locked out after too many wrong passwords. Unlocking lets them sign in again
+          right away.
+        </p>
+        <p>
+          If they did not cause the failures themselves, someone may be guessing their password: consider resetting it.
+          Addresses that kept failing stay blocked for a while either way.
         </p>
       </PasswordConfirmDialog>
 

@@ -28,6 +28,7 @@ export const CANCELLED_BY_LABEL = {
   CUSTOMER: 'Cancelled by customer',
   SHOP: 'Cancelled by admin',
   REJECTED: 'Rejected',
+  EXPIRED: 'Cancelled automatically',
 };
 
 export const PAYMENT_STATUS_LABEL = {

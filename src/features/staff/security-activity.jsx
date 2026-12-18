@@ -23,9 +23,12 @@ const ACTIONS = {
   OWN_PASSWORD_CHANGED: { label: 'Own password changed', tone: 'info' },
   REAUTH_FAILED: { label: 'Wrong password confirming a change', tone: 'danger' },
   STAFF_LOGIN_LOCKED: { label: 'Sign-in locked after failures', tone: 'danger' },
+  STAFF_LOGIN_UNLOCKED: { label: 'Sign-in unlocked', tone: 'warning' },
+  SETTINGS_CHANGED: { label: 'Settings changed', tone: 'info' },
+  NOTIFICATION_PROVIDER_CHANGED: { label: 'Push notification setup changed', tone: 'warning' },
 };
 
-/** What changed, in a few words, from the entry's details (roles and on/off flags only). */
+/** What changed, in a few words, from the entry's details (roles, flags, counts and setting names; never secrets). */
 function describe(event) {
   const details = event.details ?? {};
   switch (event.action) {
@@ -40,6 +43,14 @@ function describe(event) {
       return 'Other devices signed out';
     case 'STAFF_LOGIN_LOCKED':
       return `After ${details.failedAttempts} failed sign-ins`;
+    case 'STAFF_LOGIN_UNLOCKED':
+      return details.wasLocked ? `Cleared ${details.failedAttempts} failed sign-ins` : 'Was not locked';
+    case 'SETTINGS_CHANGED':
+      return [details.values, details.settings && `Changed: ${details.settings}`, details.cleared && `Reset to default: ${details.cleared}`]
+        .filter(Boolean)
+        .join(' · ');
+    case 'NOTIFICATION_PROVIDER_CHANGED':
+      return [details.change, details.projectId && `project ${details.projectId}`].filter(Boolean).join(', ');
     default:
       return '';
   }
@@ -48,8 +59,8 @@ function describe(event) {
 const person = (name, extra) => (name ? <span className="font-medium text-fg">{name}{extra ? <span className="block text-xs font-normal text-muted">{extra}</span> : null}</span> : <span className="text-muted">—</span>);
 
 /**
- * The security audit log, read-only: who changed staff access, and failed confirmations and sign-in
- * lockouts. Super admins only (the server refuses everyone else). Newest first, filtered by day,
+ * The security audit log, read-only: who changed staff access, settings or the push setup, and failed
+ * confirmations, sign-in lockouts and unlocks. Super admins only (the server refuses everyone else). Newest first, filtered by day,
  * action and staff member.
  */
 export function SecurityActivity({ staff }) {
@@ -79,7 +90,7 @@ export function SecurityActivity({ staff }) {
     <section aria-labelledby="security-activity-title" className="mt-8 space-y-3">
       <div>
         <h2 id="security-activity-title" className="text-lg font-bold text-fg">Security activity</h2>
-        <p className="text-sm text-muted">Changes to staff access, wrong passwords and sign-in lockouts. Kept permanently for the retention period; nobody can edit them.</p>
+        <p className="text-sm text-muted">Changes to staff access, settings and push setup, wrong passwords, and sign-in lockouts and unlocks. Kept permanently for the retention period; nobody can edit them.</p>
       </div>
       <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-line bg-surface p-3 shadow-sm">
         <DatePicker label="From" labelStyle="filter" className="w-40" value={filters.from} max={filters.to || undefined} onChange={(from) => set({ from })} />
