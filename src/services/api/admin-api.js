@@ -156,11 +156,16 @@ export const createStaff = (input) =>
 export const updateStaff = (id, input) =>
   apiRequest(`/staff/${encodeURIComponent(id)}`, { method: 'PATCH', body: input });
 
-export const resetStaffPassword = (id, newPassword) =>
+/** `currentPassword` is the signed-in super admin's own password, confirming the change. */
+export const resetStaffPassword = (id, newPassword, currentPassword) =>
   apiRequest(`/staff/${encodeURIComponent(id)}/reset-password`, {
     method: 'POST',
-    body: { newPassword },
+    body: { newPassword, currentPassword },
   });
+
+/** The security audit log (super admins only): newest first, filtered by day, action and staff member. */
+export const fetchSecurityEvents = (filters, signal) =>
+  apiRequest('/security-events', { query: { ...filters }, signal });
 
 /** Super admin only: puts a mistakenly delivered order (cash not collected) back out for delivery. */
 export const undoCashCollection = (id, reason) =>

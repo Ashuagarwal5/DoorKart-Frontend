@@ -5,7 +5,6 @@ import { useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Dropdown } from '@/components/ui/dropdown';
 import { Icon } from '@/components/ui/icons';
 import { PagedTable } from '@/components/ui/paged-table';
@@ -18,9 +17,10 @@ import { useToast } from '@/components/ui/toast';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useAdmin } from '@/features/auth/auth-context';
 import { AddStaffDialog, ResetPasswordDialog, ROLE_INFO } from '@/features/staff/staff-dialogs';
+import { PasswordConfirmDialog } from '@/features/staff/password-confirm-dialog';
+import { SecurityActivity } from '@/features/staff/security-activity';
 import { useApiQuery } from '@/hooks/use-api-query';
 import { useNow } from '@/hooks/use-now';
-import { getErrorMessage } from '@/services/api/api-error';
 import { fetchStaff, updateStaff } from '@/services/api/admin-api';
 import { cn } from '@/utils/cn';
 import { formatDate, formatDateTime } from '@/utils/date';
@@ -64,24 +64,20 @@ function StaffList({ currentAdminId }) {
   const [resetting, setResetting] = useState(null);
   const [deactivating, setDeactivating] = useState(null);
   const [changingRole, setChangingRole] = useState(null);
-  const [busyId, setBusyId] = useState(null);
+  const [activating, setActivating] = useState(null);
+  // Bumped after each staff change, so the Security activity list shows the new entry.
+  const [activityKey, setActivityKey] = useState(0);
+  const changed = () => {
+    query.reload();
+    setActivityKey((key) => key + 1);
+  };
   const [search, setSearch] = useState('');
   const [searchResetKey, setSearchResetKey] = useState(0);
   const [role, setRole] = useState('all');
   const [status, setStatus] = useState('all');
 
-  const activate = async (member) => {
-    setBusyId(member.id);
-    try {
-      await updateStaff(member.id, { isActive: true });
-      toast.success(`${member.name} can sign in again.`);
-      query.reload();
-    } catch (error) {
-      toast.error(getErrorMessage(error));
-    } finally {
-      setBusyId(null);
-    }
-  };
+  // Switching a login back on is confirmed with your password too, like every other access change.
+  const activate = (member) => setActivating(member);
 
   const all = query.status === 'success' ? query.data.items : [];
   const count = (test) => (query.status === 'success' ? all.filter(test).length : undefined);
@@ -167,7 +163,7 @@ function StaffList({ currentAdminId }) {
               </button>
             </Tooltip>
             <Tooltip label={member.role === 'ADMIN' ? 'Make super admin' : 'Make admin'}>
-              <button type="button" aria-label={`${member.role === 'ADMIN' ? 'Make super admin' : 'Make admin'}: ${member.name}`} disabled={busyId === member.id}
+              <button type="button" aria-label={`${member.role === 'ADMIN' ? 'Make super admin' : 'Make admin'}: ${member.name}`}
                 onClick={() => setChangingRole(member)} className={cn(ACTION, 'text-primary hover:bg-primary-soft')}>
                 <Icon name="staff" className="h-[18px] w-[18px]" />
               </button>
@@ -180,8 +176,8 @@ function StaffList({ currentAdminId }) {
               </Tooltip>
             ) : (
               <Tooltip label="Activate">
-                <button type="button" aria-label={`Activate ${member.name}`} disabled={busyId === member.id} onClick={() => activate(member)} className={cn(ACTION, 'text-success hover:bg-success-soft')}>
-                  <Icon name="power" className={cn('h-[18px] w-[18px]', busyId === member.id && 'animate-pulse')} />
+                <button type="button" aria-label={`Activate ${member.name}`} onClick={() => activate(member)} className={cn(ACTION, 'text-success hover:bg-success-soft')}>
+                  <Icon name="power" className={cn('h-[18px] w-[18px]')} />
                 </button>
               </Tooltip>
             )}
@@ -260,20 +256,20 @@ function StaffList({ currentAdminId }) {
         ))}
       </section>
 
-      <AddStaffDialog open={isAdding} onClose={() => setIsAdding(false)} onSaved={query.reload} />
-      <ResetPasswordDialog staff={resetting} onClose={() => setResetting(null)} />
+      <AddStaffDialog open={isAdding} onClose={() => setIsAdding(false)} onSaved={changed} />
+      <ResetPasswordDialog staff={resetting} onClose={() => { setResetting(null); setActivityKey((key) => key + 1); }} />
 
-      <ConfirmDialog
+      <PasswordConfirmDialog
         open={changingRole !== null}
         title={promoting ? 'Make this person a super admin?' : 'Make this person an admin?'}
         confirmLabel={promoting ? 'Make super admin' : 'Make admin'}
         tone={promoting ? 'danger' : 'primary'}
         onClose={() => setChangingRole(null)}
-        onConfirm={async () => {
+        onConfirm={async (currentPassword) => {
           if (!changingRole) return;
-          await updateStaff(changingRole.id, { role: promoting ? 'SUPER_ADMIN' : 'ADMIN' });
-          toast.success(`${changingRole.name} is now ${promoting ? 'a super admin' : 'an admin'}.`);
-          query.reload();
+          await updateStaff(changingRole.id, { role: promoting ? 'SUPER_ADMIN' : 'ADMIN', currentPassword });
+          toast.success(`${changingRole.name} is now ${promoting ? 'a super admin' : 'an admin'}, and was signed out to sign in again.`);
+          changed();
         }}>
         <p>
           <strong>{changingRole?.name}</strong>{' '}
@@ -281,25 +277,44 @@ function StaffList({ currentAdminId }) {
             ? 'will be able to manage staff logins, store settings and the Firebase connection.'
             : 'will keep running orders, products and stock, but can no longer manage staff logins or store settings.'}
         </p>
-      </ConfirmDialog>
+        <p>They are signed out everywhere at once and sign in again with the new role.</p>
+      </PasswordConfirmDialog>
 
-      <ConfirmDialog
+      <PasswordConfirmDialog
         open={deactivating !== null}
         title="Deactivate this login?"
         tone="danger"
         confirmLabel="Deactivate"
         onClose={() => setDeactivating(null)}
-        onConfirm={async () => {
+        onConfirm={async (currentPassword) => {
           if (!deactivating) return;
-          await updateStaff(deactivating.id, { isActive: false });
+          await updateStaff(deactivating.id, { isActive: false, currentPassword });
           toast.success(`${deactivating.name} was signed out and can no longer sign in.`);
-          query.reload();
+          changed();
         }}>
         <p>
           <strong>{deactivating?.name}</strong> is signed out now and cannot sign in until you activate the login again.
           Their name stays on the orders and stock changes they made.
         </p>
-      </ConfirmDialog>
+      </PasswordConfirmDialog>
+
+      <PasswordConfirmDialog
+        open={activating !== null}
+        title="Activate this login again?"
+        confirmLabel="Activate"
+        onClose={() => setActivating(null)}
+        onConfirm={async (currentPassword) => {
+          if (!activating) return;
+          await updateStaff(activating.id, { isActive: true, currentPassword });
+          toast.success(`${activating.name} can sign in again.`);
+          changed();
+        }}>
+        <p>
+          <strong>{activating?.name}</strong> can sign in again with their existing password.
+        </p>
+      </PasswordConfirmDialog>
+
+      <SecurityActivity key={activityKey} staff={all} />
     </>
   );
 }

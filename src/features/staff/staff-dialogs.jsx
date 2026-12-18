@@ -9,6 +9,7 @@ import { Modal, ModalActions } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast';
 import { MIN_PASSWORD_LENGTH } from '@/features/settings/change-password-card';
 import { createStaff, resetStaffPassword } from '@/services/api/admin-api';
+import { passwordFieldError } from '@/features/staff/password-confirm-dialog';
 import { ApiError, describeApiError, getErrorMessage, toApiError } from '@/services/api/api-error';
 import { cn } from '@/utils/cn';
 
@@ -63,6 +64,7 @@ function AddStaffForm({ onClose, onSaved }) {
   const [email, setEmail] = useState('');
   const [role, setRole] = useState('ADMIN');
   const [password, setPassword] = useState('');
+  const [ownPassword, setOwnPassword] = useState('');
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -76,6 +78,7 @@ function AddStaffForm({ onClose, onSaved }) {
     if (name.trim() === '') found['name'] = 'Enter a name.';
     if (!EMAIL_PATTERN.test(email.trim())) found['email'] = 'Enter a valid email address.';
     if (password.length < MIN_PASSWORD_LENGTH) found['password'] = `Use at least ${MIN_PASSWORD_LENGTH} characters.`;
+    if (ownPassword === '') found['ownPassword'] = 'Enter your password to confirm.';
     setErrors(found);
     setFormError(null);
     if (Object.keys(found).length > 0) {
@@ -84,14 +87,18 @@ function AddStaffForm({ onClose, onSaved }) {
 
     setIsSaving(true);
     try {
-      await createStaff({ name: name.trim(), email: email.trim(), password, role });
+      await createStaff({ name: name.trim(), email: email.trim(), password, role, currentPassword: ownPassword });
       toast.success(`${name.trim()} can now sign in.`);
       onSaved();
       onClose();
     } catch (error) {
       const failure = toApiError(error);
+      const forOwn = passwordFieldError(failure);
       if (failure instanceof ApiError && failure.code === 'ADMIN_EXISTS') {
         setErrors({ email: 'A staff login with this email already exists.' });
+      } else if (forOwn) {
+        setErrors({ ownPassword: forOwn });
+        setOwnPassword('');
       } else {
         setFormError(describeApiError(failure));
       }
@@ -128,6 +135,15 @@ function AddStaffForm({ onClose, onSaved }) {
         error={errors['password']}
         disabled={isSaving}
       />
+      <PasswordField
+        label="Your password"
+        autoComplete="current-password"
+        hint="Confirms this new login with your own password."
+        value={ownPassword}
+        onChange={(e) => setOwnPassword(e.target.value)}
+        error={errors['ownPassword']}
+        disabled={isSaving}
+      />
       <ModalActions>
         <Button onClick={onClose} disabled={isSaving}>
           Not now
@@ -151,6 +167,8 @@ export function ResetPasswordDialog({ staff, onClose }) {
 function ResetPasswordForm({ staff, onClose }) {
   const toast = useToast();
   const [password, setPassword] = useState('');
+  const [ownPassword, setOwnPassword] = useState('');
+  const [ownError, setOwnError] = useState();
   const [error, setError] = useState();
   const [formError, setFormError] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -160,19 +178,27 @@ function ResetPasswordForm({ staff, onClose }) {
     if (isSaving) {
       return;
     }
-    if (password.length < MIN_PASSWORD_LENGTH) {
-      setError(`Use at least ${MIN_PASSWORD_LENGTH} characters.`);
+    const tooShort = password.length < MIN_PASSWORD_LENGTH;
+    setError(tooShort ? `Use at least ${MIN_PASSWORD_LENGTH} characters.` : undefined);
+    setOwnError(ownPassword === '' ? 'Enter your password to confirm.' : undefined);
+    if (tooShort || ownPassword === '') {
       return;
     }
-    setError(undefined);
     setFormError(null);
     setIsSaving(true);
     try {
-      await resetStaffPassword(staff.id, password);
+      await resetStaffPassword(staff.id, password, ownPassword);
       toast.success(`${staff.name}'s password was reset and they were signed out.`);
       onClose();
-    } catch (failure) {
-      setFormError(getErrorMessage(failure));
+    } catch (error) {
+      const failure = toApiError(error);
+      const forOwn = passwordFieldError(failure);
+      if (forOwn) {
+        setOwnError(forOwn);
+        setOwnPassword('');
+      } else {
+        setFormError(getErrorMessage(failure));
+      }
       setIsSaving(false);
     }
   };
@@ -197,6 +223,15 @@ function ResetPasswordForm({ staff, onClose }) {
         error={error}
         disabled={isSaving}
         autoFocus
+      />
+      <PasswordField
+        label="Your password"
+        autoComplete="current-password"
+        hint="Confirms this change with your own password."
+        value={ownPassword}
+        onChange={(e) => setOwnPassword(e.target.value)}
+        error={ownError}
+        disabled={isSaving}
       />
       <ModalActions>
         <Button onClick={onClose} disabled={isSaving}>
