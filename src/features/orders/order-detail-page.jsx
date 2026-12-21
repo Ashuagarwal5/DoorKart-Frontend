@@ -343,6 +343,9 @@ function OrderDetailContent({ order, reload }) {
                   {address.deliveryInstructions ? (
                     <p className="mt-1 rounded-md bg-warning-soft px-2 py-1 text-xs text-fg">Delivery note: {address.deliveryInstructions}</p>
                   ) : null}
+                  {order.pinPincodeMismatch ? (
+                    <p className="mt-1 rounded-md bg-danger-soft px-2 py-1 text-xs text-danger">Pin and pincode differ: the customer&apos;s map pin is in another pincode. Check the address before delivery.</p>
+                  ) : null}
                   {order.locationCheck?.status === 'CHECKED' ? (
                     <p className="mt-1 text-xs text-muted">Address checked by phone by {order.locationCheck.checkedByName} on {formatDateTime(order.locationCheck.checkedAt)}</p>
                   ) : null}
