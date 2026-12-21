@@ -34,12 +34,16 @@ export const assignPickupRider = (caseId, body) => apiRequest(`/returns/${at(cas
 export const fetchRiderToday = (signal) => apiRequest('/rider/today', { signal });
 /** The rider's own cash entries. */
 export const fetchMyLedger = (query, signal) => apiRequest('/rider/ledger', { query, signal });
-/** A packed order leaves with the rider. */
-export const startDelivery = (orderId) => apiRequest(`/rider/orders/${at(orderId)}/start`, { method: 'POST' });
+/**
+ * A packed order leaves with the rider. Every rider action sends `requestId` (a retry key: the same key again
+ * returns the first result) and `attemptKey` (as /rider/today gave it: refused with TASK_CHANGED when the task
+ * changed since the page loaded).
+ */
+export const startDelivery = (orderId, body) => apiRequest(`/rider/orders/${at(orderId)}/start`, { method: 'POST', body });
 /** Delivered, with the cash taken at the door (0 when none). Safe to retry with the same requestId. */
 export const markDelivered = (orderId, body) => apiRequest(`/rider/orders/${at(orderId)}/delivered`, { method: 'POST', body });
-/** The delivery did not happen, with the reason. */
-export const markDeliveryFailed = (orderId, reason) => apiRequest(`/rider/orders/${at(orderId)}/failed`, { method: 'POST', body: { reason } });
+/** The delivery did not happen: `body` is { reason, requestId, attemptKey }. */
+export const markDeliveryFailed = (orderId, body) => apiRequest(`/rider/orders/${at(orderId)}/failed`, { method: 'POST', body });
 /** Goods collected; the receipt number is needed when a refund is handed back at the door. */
 export const markPickedUp = (caseId, body) => apiRequest(`/rider/pickups/${at(caseId)}/picked-up`, { method: 'POST', body });
 /** The pickup did not happen, with the reason. */

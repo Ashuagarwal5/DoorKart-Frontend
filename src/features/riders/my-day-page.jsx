@@ -25,6 +25,10 @@ const STATUS_TONE = { PLACED: 'warning', CONFIRMED: 'info', PACKED: 'info', OUT_
 const FAILED_REASONS = ['Customer not at home', 'Phone not answered', 'Address not found', 'Customer refused the order'];
 const MISSED_REASONS = ['Customer not at home', 'Phone not answered', 'Goods not ready', 'Customer changed their mind'];
 
+/** The task changed after this page loaded it (moved, sent out again, paid...): the action was not done. */
+const isTaskChanged = (error) => error instanceof ApiError && error.code === 'TASK_CHANGED';
+const TASK_CHANGED_MESSAGE = 'This changed since the page loaded, so nothing was recorded. The list has been refreshed: check it and try again.';
+
 const addressLine = (place) =>
   [place.addressLine1, place.addressLine2, place.landmark ? `near ${place.landmark}` : null, place.area, `${place.city} - ${place.pincode}`].filter(Boolean).join(', ');
 const mapsHref = (place) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${place.addressLine1}, ${place.area}, ${place.city} ${place.pincode}`)}`;
@@ -111,6 +115,11 @@ function DayBody({ data, onChanged }) {
                   ? `Collect ${formatCurrency(row.amountDuePaise)}${row.amountDuePaise < row.totalPaise ? ` (of ${formatCurrency(row.totalPaise)}, part already paid)` : ''}`
                   : 'Already paid in full. Collect nothing.'}
               </p>
+              {row.cashRisk && row.amountDuePaise > 0 ? (
+                <p className="mt-2 flex items-start gap-2 rounded-xl bg-danger-soft px-3 py-2 text-sm font-semibold text-danger">
+                  <Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0" /> Cash risk: collect the cash before handing over the goods.
+                </p>
+              ) : null}
               <DeliveryActions row={row} onOpen={setDialog} onChanged={onChanged} />
             </article>
           ))}
@@ -169,8 +178,8 @@ function DayBody({ data, onChanged }) {
             confirmLabel="Mark not delivered"
             explain="Bring the goods back to the shop. The shop will send the order out again or cancel it."
             onClose={close}
-            onSubmit={async (reason) => {
-              await markDeliveryFailed(dialog.row.id, reason);
+            onSubmit={async (reason, requestId) => {
+              await markDeliveryFailed(dialog.row.id, { reason, requestId, attemptKey: dialog.row.attemptKey });
               return 'Recorded as not delivered.';
             }}
             onDone={onChanged}
@@ -188,7 +197,7 @@ function DayBody({ data, onChanged }) {
             explain="The shop will arrange another day."
             onClose={close}
             onSubmit={async (reason, requestId) => {
-              await markPickupMissed(dialog.row.id, { requestId, reason });
+              await markPickupMissed(dialog.row.id, { requestId, reason, attemptKey: dialog.row.attemptKey });
               return 'Recorded as missed.';
             }}
             onDone={onChanged}
@@ -207,11 +216,11 @@ function DeliveryActions({ row, onOpen, onChanged }) {
     const start = async () => {
       setBusy(true);
       try {
-        await startDelivery(row.id);
+        await startDelivery(row.id, { requestId: randomId(), attemptKey: row.attemptKey });
         toast.success(`${row.orderNumber} is on its way.`);
         onChanged();
       } catch (error) {
-        toast.error(getErrorMessage(error));
+        toast.error(isTaskChanged(error) ? TASK_CHANGED_MESSAGE : getErrorMessage(error));
         if (error instanceof ApiError && (error.status === 404 || error.status === 409)) onChanged();
       } finally {
         setBusy(false);
@@ -266,11 +275,17 @@ function DeliveredForm({ row, onClose, onDone }) {
     setBusy(true);
     setError(null);
     try {
-      const result = await markDelivered(row.id, { requestId, cashCollectedPaise: paise });
+      const result = await markDelivered(row.id, { requestId, cashCollectedPaise: paise, attemptKey: row.attemptKey });
       toast.success(paise > 0 ? `Delivered. ${formatCurrency(paise)} cash recorded; you now hold ${formatCurrency(result.cashInHandPaise)}.` : 'Delivered.');
       onClose();
       onDone();
     } catch (failure) {
+      if (isTaskChanged(failure)) {
+        toast.error(TASK_CHANGED_MESSAGE);
+        onClose();
+        onDone();
+        return;
+      }
       setError(getErrorMessage(failure));
       setBusy(false);
       if (failure instanceof ApiError && failure.status === 404) onDone();
@@ -317,6 +332,7 @@ function PickedUpForm({ row, onClose, onDone }) {
     try {
       const result = await markPickedUp(row.id, {
         requestId,
+        attemptKey: row.attemptKey,
         ...(refund > 0 ? { receiptNumber: receipt.trim() } : {}),
         ...(note.trim().length >= 3 ? { note: note.trim() } : {}),
       });
@@ -324,6 +340,12 @@ function PickedUpForm({ row, onClose, onDone }) {
       onClose();
       onDone();
     } catch (failure) {
+      if (isTaskChanged(failure)) {
+        toast.error(TASK_CHANGED_MESSAGE);
+        onClose();
+        onDone();
+        return;
+      }
       setError(getErrorMessage(failure));
       setBusy(false);
       if (failure instanceof ApiError && failure.status === 404) onDone();
@@ -374,6 +396,12 @@ function ReasonForm({ quick, confirmLabel, explain, onClose, onSubmit, onDone })
       onClose();
       onDone();
     } catch (failure) {
+      if (isTaskChanged(failure)) {
+        toast.error(TASK_CHANGED_MESSAGE);
+        onClose();
+        onDone();
+        return;
+      }
       setError(getErrorMessage(failure));
       setBusy(false);
       if (failure instanceof ApiError && failure.status === 404) onDone();
