@@ -26,6 +26,8 @@ const ACTIONS = {
   STAFF_LOGIN_UNLOCKED: { label: 'Sign-in unlocked', tone: 'warning' },
   SETTINGS_CHANGED: { label: 'Settings changed', tone: 'info' },
   NOTIFICATION_PROVIDER_CHANGED: { label: 'Push notification setup changed', tone: 'warning' },
+  STAFF_PERMISSION_CHANGED: { label: 'Permission changed', tone: 'warning' },
+  LOCATION_CHECKED: { label: 'Order address checked by phone', tone: 'info' },
 };
 
 /** What changed, in a few words, from the entry's details (roles, flags, counts and setting names; never secrets). */
@@ -49,6 +51,10 @@ function describe(event) {
       return [details.values, details.settings && `Changed: ${details.settings}`, details.cleared && `Reset to default: ${details.cleared}`]
         .filter(Boolean)
         .join(' · ');
+    case 'STAFF_PERMISSION_CHANGED':
+      return details.permission === 'canCheckLocations' ? (details.to ? 'May now check order addresses' : 'May no longer check order addresses') : String(details.permission ?? '');
+    case 'LOCATION_CHECKED':
+      return details.note ? String(details.note) : '';
     case 'NOTIFICATION_PROVIDER_CHANGED':
       return [details.change, details.projectId && `project ${details.projectId}`].filter(Boolean).join(', ');
     default:

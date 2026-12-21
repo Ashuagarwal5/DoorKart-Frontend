@@ -66,6 +66,7 @@ function StaffList({ currentAdminId }) {
   const [resetting, setResetting] = useState(null);
   const [deactivating, setDeactivating] = useState(null);
   const [changingRole, setChangingRole] = useState(null);
+  const [togglingLocations, setTogglingLocations] = useState(null);
   const [activating, setActivating] = useState(null);
   const [unlocking, setUnlocking] = useState(null);
   // Bumped after each staff change, so the Security activity list shows the new entry.
@@ -133,7 +134,10 @@ function StaffList({ currentAdminId }) {
             <Icon name="delivery" className="h-4 w-4 text-muted" /> Rider
           </span>
         ) : (
-          <span className="whitespace-nowrap text-sm text-fg">Admin</span>
+          <span className="flex flex-col items-start gap-1">
+            <span className="whitespace-nowrap text-sm text-fg">Admin</span>
+            {member.canCheckLocations ? <Badge tone="info">Checks locations</Badge> : null}
+          </span>
         ),
     },
     {
@@ -188,6 +192,14 @@ function StaffList({ currentAdminId }) {
                 <Icon name="key" className="h-[18px] w-[18px]" />
               </button>
             </Tooltip>
+            {member.role === 'ADMIN' ? (
+              <Tooltip label={member.canCheckLocations ? 'Stop location checks' : 'Allow location checks'}>
+                <button type="button" aria-label={`${member.canCheckLocations ? 'Stop location checks' : 'Allow location checks'}: ${member.name}`}
+                  onClick={() => setTogglingLocations(member)} className={cn(ACTION, member.canCheckLocations ? 'text-primary hover:bg-primary-soft' : 'text-muted hover:bg-bg hover:text-fg')}>
+                  <Icon name="location" className="h-[18px] w-[18px]" />
+                </button>
+              </Tooltip>
+            ) : null}
             <Tooltip label={member.role === 'ADMIN' ? 'Make super admin' : 'Make admin'}>
               <button type="button" aria-label={`${member.role === 'ADMIN' ? 'Make super admin' : 'Make admin'}: ${member.name}`}
                 onClick={() => setChangingRole(member)} className={cn(ACTION, 'text-primary hover:bg-primary-soft')}>
@@ -305,6 +317,26 @@ function StaffList({ currentAdminId }) {
             : 'will keep running orders, products and stock, but can no longer manage staff logins or store settings.'}
         </p>
         <p>They are signed out everywhere at once and sign in again with the new role.</p>
+      </PasswordConfirmDialog>
+
+      <PasswordConfirmDialog
+        open={togglingLocations !== null}
+        title={togglingLocations?.canCheckLocations ? 'Stop this person checking locations?' : 'Allow this person to check locations?'}
+        confirmLabel={togglingLocations?.canCheckLocations ? 'Stop location checks' : 'Allow location checks'}
+        onClose={() => setTogglingLocations(null)}
+        onConfirm={async (currentPassword) => {
+          if (!togglingLocations) return;
+          const allow = !togglingLocations.canCheckLocations;
+          await updateStaff(togglingLocations.id, { canCheckLocations: allow, currentPassword });
+          toast.success(allow ? `${togglingLocations.name} can now confirm order addresses.` : `${togglingLocations.name} can no longer confirm order addresses.`);
+          changed();
+        }}>
+        <p>
+          Some orders wait until someone calls the customer to confirm the address (their area delivers only within a
+          distance of the shop, and they came without a map pin). <strong>{togglingLocations?.name}</strong>{' '}
+          {togglingLocations?.canCheckLocations ? 'will no longer be able to record that check.' : 'will be able to record that check. Each one is saved in the security activity.'}
+        </p>
+        <p>Super admins can always record it.</p>
       </PasswordConfirmDialog>
 
       <PasswordConfirmDialog

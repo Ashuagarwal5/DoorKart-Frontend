@@ -61,6 +61,13 @@ const SORTERS = {
 const ACTION = 'flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-line bg-surface transition-colors disabled:opacity-50';
 const optionLabel = (options, value) => options.find((option) => option.value === value)?.label;
 
+
+/** The pincodes an area serves and its radius, in a few words. Without pincodes it takes no orders. */
+function describeCoverage(area) {
+  const pincodes = area.pincodes ?? (area.pincode ? [area.pincode] : []);
+  const list = pincodes.length === 0 ? 'No pincodes: takes no orders' : pincodes.length <= 3 ? `Pincode ${pincodes.join(', ')}` : `${pincodes.length} pincodes: ${pincodes.slice(0, 3).join(', ')}…`;
+  return area.maxDeliveryRadiusKm ? `${list} · within ${area.maxDeliveryRadiusKm} km` : list;
+}
 export function DeliveryAreasPage() {
   const toast = useToast();
   const query = useApiQuery('delivery-areas', fetchDeliveryAreas);
@@ -112,7 +119,7 @@ export function DeliveryAreasPage() {
     (status === 'all' || area.isActive === (status === 'active')) &&
     (charge === 'any' || chargeKind(area) === charge) &&
     (minimum === 'any' || (minimum === 'with') === (area.minimumOrderPaise !== null)) &&
-    (!term || area.name.toLowerCase().includes(term) || (area.pincode ?? '').includes(term));
+    (!term || area.name.toLowerCase().includes(term) || (area.pincodes ?? (area.pincode ? [area.pincode] : [])).some((value) => value.includes(term)));
 
   const columns = [
     {
@@ -125,7 +132,7 @@ export function DeliveryAreasPage() {
           </span>
           <div className="min-w-0">
             <p className="break-words font-semibold text-fg">{area.name}</p>
-            <p className="text-xs font-normal text-muted">{area.pincode ? `Pincode ${area.pincode}` : 'Any pincode'}</p>
+            <p className="text-xs font-normal text-muted">{describeCoverage(area)}</p>
           </div>
         </div>
       ),

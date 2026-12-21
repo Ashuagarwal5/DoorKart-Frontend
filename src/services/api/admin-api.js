@@ -184,6 +184,10 @@ export const undoCashCollection = (id, reason) =>
     body: { reason },
   });
 
+/** Records that the order's address was confirmed by phone (orders waiting for an address check). */
+export const recordLocationCheck = (id, note) =>
+  apiRequest(`/orders/${encodeURIComponent(id)}/location-check`, { method: 'POST', body: { note } });
+
 /** goodsReturned: did the goods come back to the shop? It decides whether return windows start again. */
 export const reopenDelivery = (id, reason, goodsReturned) =>
   apiRequest(`/orders/${encodeURIComponent(id)}/reopen-delivery`, {

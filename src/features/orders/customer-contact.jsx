@@ -19,6 +19,8 @@ export function addressText(order) {
     address.addressLine2,
     address.landmark ? `Landmark: ${address.landmark}` : null,
     `${address.area}, ${address.city} - ${address.pincode}`,
+    address.state,
+    address.deliveryInstructions ? `Delivery note: ${address.deliveryInstructions}` : null,
   ]
     .filter(Boolean)
     .join('\n');

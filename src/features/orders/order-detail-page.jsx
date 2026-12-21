@@ -21,6 +21,7 @@ import { CustomerFlagNotice, OrderCustomerCard } from '@/features/orders/order-c
 import { OrderBill } from '@/features/orders/order-bill';
 import { OrderProgress } from '@/features/orders/order-progress';
 import { OrderRiderCard } from '@/features/orders/order-rider-card';
+import { OrderLocationCheck } from '@/features/orders/order-location-check';
 import { OrderTimeline } from '@/features/orders/order-timeline-card';
 import { currentEntry, statusLabel } from '@/features/orders/order-timeline';
 import { useToast } from '@/components/ui/toast';
@@ -318,6 +319,8 @@ function OrderDetailContent({ order, reload }) {
           </div>
 
           <div className="min-w-0 space-y-6">
+            <OrderLocationCheck order={order} onChanged={reload} />
+
             <OrderPaymentsCard order={order} onChanged={reload} />
 
             <OrderRiderCard key={`${order.rider?.id ?? 'none'}:${order.riderHistory?.length ?? 0}`} order={order} onChanged={reload} />
@@ -336,16 +339,27 @@ function OrderDetailContent({ order, reload }) {
                   <p>
                     {address.area}, {address.city} - {address.pincode}
                   </p>
+                  {address.state ? <p>{address.state}</p> : null}
+                  {address.deliveryInstructions ? (
+                    <p className="mt-1 rounded-md bg-warning-soft px-2 py-1 text-xs text-fg">Delivery note: {address.deliveryInstructions}</p>
+                  ) : null}
+                  {order.locationCheck?.status === 'CHECKED' ? (
+                    <p className="mt-1 text-xs text-muted">Address checked by phone by {order.locationCheck.checkedByName} on {formatDateTime(order.locationCheck.checkedAt)}</p>
+                  ) : null}
                 </address>
               </div>
               <div className="mt-4 flex flex-wrap gap-2 print:hidden">
               <CopyButton text={addressText(order)} done="Address copied." icon="link" label="Copy address" />
               <a
-                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${address.addressLine1}, ${address.area}, ${address.city} ${address.pincode}`)}`}
+                href={
+                  address.latitude != null && address.longitude != null
+                    ? `https://www.google.com/maps/search/?api=1&query=${address.latitude},${address.longitude}`
+                    : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${address.addressLine1}, ${address.area}, ${address.city} ${address.pincode}`)}`
+                }
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-xs font-medium text-fg hover:bg-bg">
-                <Icon name="location" className="h-4 w-4" /> Open in Maps
+                <Icon name="location" className="h-4 w-4" /> {address.latitude != null ? 'Open pin in Maps' : 'Open in Maps'}
               </a>
               </div>
             </Card>
