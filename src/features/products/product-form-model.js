@@ -24,7 +24,7 @@ export const STEPS = [
   { title: 'Media & contents', fields: ['images', 'comboComponents'] },
   {
     title: 'Pricing, stock & visibility',
-    fields: ['mrpPaise', 'sellingPricePaise', 'salePricePaise', 'saleStartsAt', 'saleEndsAt', 'procurementCostPaise', 'gstRatePercent', 'hsnCode', 'stockQuantity', 'lowStockThreshold', 'allowBackorder', 'minOrderQuantity', 'isReturnable', 'weightGrams', 'lengthMm', 'widthMm', 'heightMm'],
+    fields: ['mrpPaise', 'sellingPricePaise', 'salePricePaise', 'saleStartsAt', 'saleEndsAt', 'procurementCostPaise', 'gstRatePercent', 'hsnCode', 'stockQuantity', 'lowStockThreshold', 'allowBackorder', 'minOrderQuantity', 'deliveryChargeMode', 'deliveryChargePaise', 'returnWindowDays', 'openBoxDelivery', 'isReturnable', 'weightGrams', 'lengthMm', 'widthMm', 'heightMm'],
   },
 ];
 
@@ -32,7 +32,7 @@ export const FIELD_LABELS = {
   name: 'Name', description: 'Description', categoryId: 'Category', sku: 'SKU', slug: 'Product URL', brand: 'Brand',
   images: 'Photos and videos', comboComponents: 'Combo contents',
   mrpPaise: 'MRP', sellingPricePaise: 'Selling price', salePricePaise: 'Sale price', saleStartsAt: 'Sale start', saleEndsAt: 'Sale end', procurementCostPaise: 'Cost price', gstRatePercent: 'GST slab', hsnCode: 'HSN code',
-  stockQuantity: 'Opening stock', lowStockThreshold: 'Low stock alert', allowBackorder: 'Out-of-stock behaviour', minOrderQuantity: 'Minimum order quantity', isReturnable: 'Returns',
+  stockQuantity: 'Opening stock', lowStockThreshold: 'Low stock alert', allowBackorder: 'Out-of-stock behaviour', minOrderQuantity: 'Minimum order quantity', deliveryChargeMode: 'Delivery charge', deliveryChargePaise: 'Custom delivery charge', returnWindowDays: 'Return days', openBoxDelivery: 'Open-box delivery', isReturnable: 'Returns',
   weightGrams: 'Weight', lengthMm: 'Length', widthMm: 'Width', heightMm: 'Height',
 };
 
@@ -88,6 +88,12 @@ export function initialValues(product) {
     minOrderQuantity: String(product?.minOrderQuantity ?? 1),
     // Returnable unless the shop says otherwise (also for a server that does not send it yet).
     isReturnable: product?.isReturnable ?? true,
+    // Delivery charge: DEFAULT (the area's), FREE or CUSTOM with an amount in rupees. Older servers send none: DEFAULT.
+    deliveryChargeMode: product?.deliveryChargeMode ?? 'DEFAULT',
+    deliveryCharge: product?.deliveryChargePaise == null ? '' : paiseToRupeeInput(product.deliveryChargePaise),
+    // Empty means the shop's default return window (Settings).
+    returnWindowDays: product?.returnWindowDays == null ? '' : String(product.returnWindowDays),
+    openBoxDelivery: product?.openBoxDelivery ?? false,
     weight: numberInput(product?.weightGrams),
     length: mmToCmInput(product?.lengthMm),
     width: mmToCmInput(product?.widthMm),
@@ -189,6 +195,13 @@ export function validate(values, mode) {
 
   const isUnitCount = (text) => /^\d+$/.test(text.trim()) && Number(text) <= MAX_UNITS;
   if (!isCombo && !isUnitCount(values.lowStockThreshold)) errors.lowStockThreshold = 'Enter a whole number, 0 or more.';
+  if (values.deliveryChargeMode === 'CUSTOM') {
+    const charge = parseRupeesToPaise(values.deliveryCharge);
+    if (charge === null || charge < 100 || charge > MAX_PAISE) errors.deliveryChargePaise = 'Enter the delivery charge in rupees, at least 1.';
+  }
+  if (values.returnWindowDays.trim() !== '' && (!/^\d+$/.test(values.returnWindowDays.trim()) || Number(values.returnWindowDays) < 1 || Number(values.returnWindowDays) > 60)) {
+    errors.returnWindowDays = 'Enter a whole number of days from 1 to 60, or leave it empty for the shop default.';
+  }
   // At most 100: one order line can hold 100, so a larger minimum could never be met.
   if (!/^\d+$/.test(values.minOrderQuantity.trim()) || Number(values.minOrderQuantity) < 1 || Number(values.minOrderQuantity) > MAX_MIN_ORDER_QUANTITY) {
     errors.minOrderQuantity = `Enter a whole number from 1 to ${MAX_MIN_ORDER_QUANTITY}. 1 means no minimum.`;
@@ -239,6 +252,10 @@ export function toCreateInput(values) {
     allowBackorder: isCombo ? false : values.allowBackorder,
     minOrderQuantity: Number(values.minOrderQuantity),
     isReturnable: values.isReturnable,
+    deliveryChargeMode: values.deliveryChargeMode,
+    deliveryChargePaise: values.deliveryChargeMode === 'CUSTOM' ? parseRupeesToPaise(values.deliveryCharge) : null,
+    returnWindowDays: values.returnWindowDays.trim() === '' ? null : Number(values.returnWindowDays),
+    openBoxDelivery: values.openBoxDelivery,
     weightGrams: parseWholeNumber(values.weight) ?? null,
     lengthMm: parseCmToMm(values.length) ?? null,
     widthMm: parseCmToMm(values.width) ?? null,
@@ -252,7 +269,7 @@ export function toCreateInput(values) {
 
 const UPDATABLE_FIELDS = [
   'name', 'description', 'categoryId', 'brand', 'sku', 'mrpPaise', 'sellingPricePaise', 'procurementCostPaise',
-  'gstRatePercent', 'hsnCode', 'lowStockThreshold', 'allowBackorder', 'minOrderQuantity', 'isReturnable', 'weightGrams', 'lengthMm', 'widthMm', 'heightMm',
+  'gstRatePercent', 'hsnCode', 'lowStockThreshold', 'allowBackorder', 'minOrderQuantity', 'deliveryChargeMode', 'deliveryChargePaise', 'returnWindowDays', 'openBoxDelivery', 'isReturnable', 'weightGrams', 'lengthMm', 'widthMm', 'heightMm',
   'isFeatured', 'isNew', 'isActive',
 ];
 

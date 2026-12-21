@@ -21,6 +21,14 @@ import { FormSection, ListToolbar, MoneyField, PercentInput, Switch, ToggleCard,
 import { GST_RATES, MAX_MIN_ORDER_QUANTITY, MAX_UNITS, NAME_LIMIT, suggestSku } from './product-form-model';
 
 const DESCRIPTION_LIMIT = 5000;
+const DELIVERY_MODES = [
+  { value: 'DEFAULT', label: 'Area charge', help: 'Uses the delivery charge of the customer\'s delivery area, free above its free-delivery amount.' },
+  { value: 'FREE', label: 'Free delivery', help: 'Adds no delivery charge. An order of only free items delivers free.' },
+  { value: 'CUSTOM', label: 'Custom charge', help: 'For bulky or special items: its own charge, which stays even above the free-delivery amount.' },
+];
+const RETURN_DAY_CHOICES = [2, 3, 5, 7, 10, 15, 30];
+const chipClass = 'rounded-full border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg transition-colors hover:border-primary hover:text-primary disabled:cursor-not-allowed disabled:opacity-50';
+const chipActiveClass = 'border-primary bg-primary-soft text-primary';
 
 /** "50.1% OFF (₹250 Savings)": the discount, with one decimal as on the price tag. */
 function DiscountChip({ pricing }) {
@@ -400,18 +408,73 @@ export function PricingStep({ values, set, errors, mode, product, pricing, disab
         </div>
       </FormSection>
 
+      <FormSection icon="delivery" title="Delivery charge" description="How this item affects the order's one delivery charge.">
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Delivery charge">
+          {DELIVERY_MODES.map((mode) => (
+            <button
+              key={mode.value}
+              type="button"
+              role="radio"
+              aria-checked={values.deliveryChargeMode === mode.value}
+              disabled={disabled}
+              onClick={() => set('deliveryChargeMode', mode.value)}
+              className={cn(
+                'rounded-full border px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+                values.deliveryChargeMode === mode.value ? 'border-primary bg-primary text-white' : 'border-line bg-surface text-fg hover:border-primary hover:text-primary'
+              )}>
+              {mode.label}
+            </button>
+          ))}
+        </div>
+        {values.deliveryChargeMode === 'CUSTOM' ? (
+          <div className="mt-4 max-w-xs">
+            <MoneyField label="Delivery charge for this item" required placeholder="0" hint="Charged once per order, whatever the quantity." value={values.deliveryCharge} onChange={(event) => set('deliveryCharge', event.target.value)} error={errors.deliveryChargePaise} />
+          </div>
+        ) : null}
+        <p className="mt-3 text-xs text-muted">
+          {DELIVERY_MODES.find((mode) => mode.value === values.deliveryChargeMode)?.help}{' '}
+          An order pays one delivery charge: the highest that applies to its items. Past orders keep what they were charged.
+        </p>
+      </FormSection>
+
       <FormSection
         icon="returns"
         title="Returns"
-        description="Whether customers can ask to return it from the DoorKart app."
+        description="Whether customers can ask to return it from the DoorKart app, and for how long."
         aside={<Switch checked={values.isReturnable} onChange={(event) => set('isReturnable', event.target.checked)} disabled={disabled} label={values.isReturnable ? 'Returnable' : 'Not returnable'} />}>
-        <p className="text-xs text-muted">
+        {values.isReturnable ? (
+          <div>
+            <p className="text-xs font-medium text-fg">Return within</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <button type="button" disabled={disabled} onClick={() => set('returnWindowDays', '')} aria-pressed={values.returnWindowDays === ''} className={cn(chipClass, values.returnWindowDays === '' && chipActiveClass)}>Shop default</button>
+              {RETURN_DAY_CHOICES.map((days) => (
+                <button key={days} type="button" disabled={disabled} onClick={() => set('returnWindowDays', String(days))} aria-pressed={values.returnWindowDays === String(days)} className={cn(chipClass, values.returnWindowDays === String(days) && chipActiveClass)}>
+                  {days} days
+                </button>
+              ))}
+              <input type="number" min={1} max={60} step={1} aria-label="Return days (custom)" placeholder="Other" value={RETURN_DAY_CHOICES.includes(Number(values.returnWindowDays)) ? '' : values.returnWindowDays} disabled={disabled} onChange={(event) => set('returnWindowDays', event.target.value)} aria-invalid={errors.returnWindowDays ? true : undefined} className={cn(controlClass(errors.returnWindowDays), 'h-9 w-24 text-sm')} />
+            </div>
+            {errors.returnWindowDays ? <p role="alert" className="mt-1 text-xs font-medium text-danger">{errors.returnWindowDays}</p> : null}
+          </div>
+        ) : null}
+        <p className="mt-3 text-xs text-muted">
           {values.isReturnable
-            ? 'Customers can ask for a return within the return window set in Settings.'
-            : 'Customers cannot ask to return it in the app. You can still accept a return from the order page.'}{' '}
-          Orders keep the setting they were placed with, so changing it never affects past purchases.
+            ? values.returnWindowDays === '' ? 'Customers can ask within the return window set in Settings.' : `Customers can ask within ${values.returnWindowDays} days of delivery.`
+            : 'Customers cannot ask to return it in the app. Damaged or wrong items can still be reported to you, and you can accept a return from the order page.'}{' '}
+          Orders keep the terms they were placed with, so changing them never affects past purchases.
         </p>
         {errors.isReturnable ? <p role="alert" className="mt-1 text-xs font-medium text-danger">{errors.isReturnable}</p> : null}
+      </FormSection>
+
+      <FormSection
+        icon="eye"
+        title="Open-box delivery"
+        description="The customer checks the item at the door before accepting it."
+        aside={<Switch checked={values.openBoxDelivery} onChange={(event) => set('openBoxDelivery', event.target.checked)} disabled={disabled} label={values.openBoxDelivery ? 'On' : 'Off'} />}>
+        <p className="text-xs text-muted">
+          Turn it on for items customers can safely inspect, and leave it off for sealed items. Saved now; customers and riders
+          only see it once open-box delivery is switched on for the shop.
+        </p>
       </FormSection>
 
       <FormSection icon="eye" title="Visibility" description="Who can find this in the DoorKart app." aside={<Switch checked={values.isActive} onChange={(event) => set('isActive', event.target.checked)} disabled={disabled} label={values.isActive ? 'Live' : 'Hidden'} />}>

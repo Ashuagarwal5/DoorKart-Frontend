@@ -85,6 +85,21 @@ describe('toCreateInput', () => {
     expect(validate(filled({ kind: 'COMBO', minOrderQuantity: '0' }), 'create').minOrderQuantity).toMatch(/1 to 100/);
   });
 
+  it('sends the delivery charge, return days and open-box settings, with the area charge and shop default when untouched', () => {
+    expect(toCreateInput(filled())).toMatchObject({ deliveryChargeMode: 'DEFAULT', deliveryChargePaise: null, returnWindowDays: null, openBoxDelivery: false });
+    expect(toCreateInput(filled({ deliveryChargeMode: 'CUSTOM', deliveryCharge: '60' }))).toMatchObject({ deliveryChargeMode: 'CUSTOM', deliveryChargePaise: 6000 });
+    // An amount typed before switching away from Custom is not sent.
+    expect(toCreateInput(filled({ deliveryChargeMode: 'FREE', deliveryCharge: '60' })).deliveryChargePaise).toBeNull();
+    expect(toCreateInput(filled({ returnWindowDays: '3', openBoxDelivery: true }))).toMatchObject({ returnWindowDays: 3, openBoxDelivery: true });
+  });
+
+  it('asks for a custom charge of at least Rs 1 and return days from 1 to 60', () => {
+    for (const bad of ['', '0.50', 'abc']) expect(validate(filled({ deliveryChargeMode: 'CUSTOM', deliveryCharge: bad }), 'create').deliveryChargePaise).toBeDefined();
+    expect(validate(filled({ deliveryChargeMode: 'CUSTOM', deliveryCharge: '1' }), 'create').deliveryChargePaise).toBeUndefined();
+    for (const bad of ['0', '61', '2.5']) expect(validate(filled({ returnWindowDays: bad }), 'create').returnWindowDays).toBeDefined();
+    for (const ok of ['', '1', '60']) expect(validate(filled({ returnWindowDays: ok }), 'create').returnWindowDays).toBeUndefined();
+  });
+
   it('never asks a combo to take backorders', () => {
     expect(toCreateInput(filled({ kind: 'COMBO', allowBackorder: true })).allowBackorder).toBe(false);
   });
@@ -119,6 +134,14 @@ describe('toUpdateInput', () => {
     const withMinimum = { ...product, minOrderQuantity: 3 };
     expect(toUpdateInput(initialValues(withMinimum), withMinimum)).toEqual({});
     expect(toUpdateInput({ ...initialValues(withMinimum), minOrderQuantity: '1' }, withMinimum)).toEqual({ minOrderQuantity: 1 });
+  });
+
+  it('sends delivery and return changes only when made, and clears the custom amount when the mode changes', () => {
+    const custom = { ...product, deliveryChargeMode: 'CUSTOM', deliveryChargePaise: 6000, returnWindowDays: 3 };
+    expect(toUpdateInput(initialValues(custom), custom)).toEqual({});
+    expect(toUpdateInput({ ...initialValues(custom), deliveryChargeMode: 'FREE' }, custom)).toEqual({ deliveryChargeMode: 'FREE', deliveryChargePaise: null });
+    expect(toUpdateInput({ ...initialValues(custom), deliveryCharge: '80' }, custom)).toEqual({ deliveryChargePaise: 8000 });
+    expect(toUpdateInput({ ...initialValues(custom), returnWindowDays: '' }, custom)).toEqual({ returnWindowDays: null });
   });
 
   it('sends only the changed fields, including cleared ones', () => {

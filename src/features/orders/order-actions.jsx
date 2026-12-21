@@ -317,6 +317,8 @@ function ReopenDeliveryAction({ order, onChanged }) {
   const admin = useAdmin();
   const toast = useToast();
   const [isOpen, setIsOpen] = useState(false);
+  // Did the goods come back to the shop? Asked every time: it decides whether return windows start again.
+  const [goodsReturned, setGoodsReturned] = useState(null);
 
   if (admin.role !== 'SUPER_ADMIN' || order.orderStatus !== 'DELIVERED') {
     return null;
@@ -331,7 +333,7 @@ function ReopenDeliveryAction({ order, onChanged }) {
 
   return (
     <>
-      <Button variant="ghost" onClick={() => setIsOpen(true)} className="gap-2 text-muted hover:text-danger">
+      <Button variant="ghost" onClick={() => { setGoodsReturned(null); setIsOpen(true); }} className="gap-2 text-muted hover:text-danger">
         <Icon name="returns" className="h-4 w-4" /> Delivered by mistake? Reopen
       </Button>
       <ConfirmDialog
@@ -343,8 +345,9 @@ function ReopenDeliveryAction({ order, onChanged }) {
         minNoteLength={5}
         onClose={() => setIsOpen(false)}
         onConfirm={async (reason) => {
+          if (goodsReturned === null) throw new ApiError('GOODS_RETURNED_REQUIRED', 'Choose whether the goods came back to the shop.');
           try {
-            await reopenDelivery(order.id, reason);
+            await reopenDelivery(order.id, reason, goodsReturned);
           } catch (error) {
             if (error instanceof ApiError && error.status === 409) {
               onChanged();
@@ -359,6 +362,21 @@ function ReopenDeliveryAction({ order, onChanged }) {
           delivered is put back and reserved for this order again, and your reason is saved in the order history.
         </p>
         <p>The customer is not notified. You can then mark it delivered properly, or as failed.</p>
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-semibold text-fg">Did the goods come back to the shop?</legend>
+          {[
+            { value: true, label: 'Yes, the goods are back with us', help: 'The next delivery is a real redelivery: return windows start again from it.' },
+            { value: false, label: 'No, only the status was wrong', help: 'The customer has the goods: return windows keep counting from the first delivery.' },
+          ].map((choice) => (
+            <label key={String(choice.value)} className="flex cursor-pointer items-start gap-2 rounded-lg border border-line p-2.5 text-sm hover:border-primary">
+              <input type="radio" name="goods-returned" className="mt-0.5" checked={goodsReturned === choice.value} onChange={() => setGoodsReturned(choice.value)} />
+              <span>
+                <span className="font-medium text-fg">{choice.label}</span>
+                <span className="block text-xs text-muted">{choice.help}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
       </ConfirmDialog>
     </>
   );

@@ -184,10 +184,11 @@ export const undoCashCollection = (id, reason) =>
     body: { reason },
   });
 
-export const reopenDelivery = (id, reason) =>
+/** goodsReturned: did the goods come back to the shop? It decides whether return windows start again. */
+export const reopenDelivery = (id, reason, goodsReturned) =>
   apiRequest(`/orders/${encodeURIComponent(id)}/reopen-delivery`, {
     method: 'POST',
-    body: { reason },
+    body: { reason, goodsReturned },
   });
 
 export const fetchCustomersSummary = (signal) => apiRequest('/customers/summary', { signal });

@@ -32,6 +32,17 @@ import { formatDateTime } from '@/utils/date';
 import { formatCurrency } from '@/utils/money';
 import { cn } from '@/utils/cn';
 
+/** The terms an order line was bought with, as short chips. Lines from before they were kept show none. */
+function lineTermChips(item) {
+  const chips = [];
+  if (item.isReturnable === false) chips.push('Not returnable');
+  else if (item.returnWindowDays != null) chips.push(`${item.returnWindowDays}-day return`);
+  if (item.deliveryChargeMode === 'FREE') chips.push('Free delivery');
+  if (item.deliveryChargeMode === 'CUSTOM' && item.deliveryChargePaise != null) chips.push(`Delivery ${formatCurrency(item.deliveryChargePaise)}`);
+  if (item.openBoxPromised) chips.push('Open-box');
+  return chips;
+}
+
 const ITEM_COLUMNS = [
   {
     key: 'product',
@@ -41,7 +52,10 @@ const ITEM_COLUMNS = [
         <ProductThumb url={item.productImage} alt="" className="h-12 w-12 shrink-0 rounded-lg border border-line" />
         <div className="min-w-0">
           <p className="font-semibold text-fg">{item.productName}{item.packLabel ? ` - ${item.packLabel}` : ''}<span className="block text-xs font-normal text-muted">{item.components?.map(c => `${c.productName} × ${c.unitsPerPack}`).join(', ')}</span></p>
-          <p className="mt-1"><span className="rounded bg-bg px-1.5 py-0.5 font-mono text-[11px] font-normal text-muted">{item.sku}</span></p>
+          <p className="mt-1 flex flex-wrap gap-1">
+            <span className="rounded bg-bg px-1.5 py-0.5 font-mono text-[11px] font-normal text-muted">{item.sku}</span>
+            {lineTermChips(item).map((chip) => <span key={chip} className="rounded bg-bg px-1.5 py-0.5 text-[11px] text-muted">{chip}</span>)}
+          </p>
         </div>
       </div>
     ),
