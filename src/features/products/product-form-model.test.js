@@ -73,6 +73,18 @@ describe('toCreateInput', () => {
     expect(toCreateInput(filled({ isReturnable: false })).isReturnable).toBe(false);
   });
 
+  it('starts the minimum order quantity at 1 and sends it as a number', () => {
+    expect(initialValues().minOrderQuantity).toBe('1');
+    expect(toCreateInput(filled()).minOrderQuantity).toBe(1);
+    expect(toCreateInput(filled({ minOrderQuantity: '3' })).minOrderQuantity).toBe(3);
+  });
+
+  it('accepts a minimum from 1 to 100 and refuses anything that could never be ordered', () => {
+    for (const ok of ['1', '3', '100']) expect(validate(filled({ minOrderQuantity: ok }), 'create').minOrderQuantity).toBeUndefined();
+    for (const bad of ['0', '101', '2.5', '-1', '', 'abc']) expect(validate(filled({ minOrderQuantity: bad }), 'create').minOrderQuantity).toMatch(/1 to 100/);
+    expect(validate(filled({ kind: 'COMBO', minOrderQuantity: '0' }), 'create').minOrderQuantity).toMatch(/1 to 100/);
+  });
+
   it('never asks a combo to take backorders', () => {
     expect(toCreateInput(filled({ kind: 'COMBO', allowBackorder: true })).allowBackorder).toBe(false);
   });
@@ -100,6 +112,13 @@ describe('toUpdateInput', () => {
     const notReturnable = { ...product, isReturnable: false };
     expect(toUpdateInput(initialValues(notReturnable), notReturnable)).toEqual({});
     expect(toUpdateInput({ ...initialValues(notReturnable), isReturnable: true }, notReturnable)).toEqual({ isReturnable: true });
+  });
+
+  it('sends the minimum order quantity only when it was changed, also for a product saved before it existed', () => {
+    expect(toUpdateInput({ ...initialValues(product), minOrderQuantity: '3' }, product)).toEqual({ minOrderQuantity: 3 });
+    const withMinimum = { ...product, minOrderQuantity: 3 };
+    expect(toUpdateInput(initialValues(withMinimum), withMinimum)).toEqual({});
+    expect(toUpdateInput({ ...initialValues(withMinimum), minOrderQuantity: '1' }, withMinimum)).toEqual({ minOrderQuantity: 1 });
   });
 
   it('sends only the changed fields, including cleared ones', () => {

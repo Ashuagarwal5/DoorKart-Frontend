@@ -18,7 +18,7 @@ import { formatCurrency, paiseToRupeeInput } from '@/utils/money';
 import { ComboEditor } from './combo-editor';
 import { SaleBlock } from './sale-block';
 import { FormSection, ListToolbar, MoneyField, PercentInput, Switch, ToggleCard, UnitField } from './product-form-parts';
-import { GST_RATES, MAX_UNITS, NAME_LIMIT, suggestSku } from './product-form-model';
+import { GST_RATES, MAX_MIN_ORDER_QUANTITY, MAX_UNITS, NAME_LIMIT, suggestSku } from './product-form-model';
 
 const DESCRIPTION_LIMIT = 5000;
 
@@ -370,6 +370,35 @@ export function PricingStep({ values, set, errors, mode, product, pricing, disab
           </div>
         </FormSection>
       )}
+
+      <FormSection icon="products" title="Minimum order quantity" description="The fewest pieces a customer can buy in one order.">
+        <div className="grid gap-4 md:grid-cols-2">
+          <TextField
+            label="Minimum pieces per order"
+            type="number"
+            min={1}
+            max={MAX_MIN_ORDER_QUANTITY}
+            step={1}
+            hint={`1 means no minimum. At most ${MAX_MIN_ORDER_QUANTITY}.`}
+            value={values.minOrderQuantity}
+            onChange={(event) => set('minOrderQuantity', event.target.value)}
+            error={errors.minOrderQuantity}
+          />
+          <div className="rounded-xl border border-line bg-bg p-3 text-xs text-muted">
+            {Number(values.minOrderQuantity) > 1 ? (
+              <>
+                Customers must buy at least <strong className="text-fg">{values.minOrderQuantity}</strong>
+                {isCombo ? ' combos' : ' pieces'} in one order, and the app starts the counter there.
+                {!isCombo && packs.length > 0 ? ' Packs count by the pieces inside them.' : null}
+                {!isCombo && Number(values.minOrderQuantity) > Math.max(available, 0) && !values.allowBackorder ? (
+                  <span className="mt-1 block text-warning">Fewer than that are available now, so customers will see it as out of stock.</span>
+                ) : null}
+              </>
+            ) : 'Customers can buy any number, starting from 1.'}{' '}
+            Past orders are never affected.
+          </div>
+        </div>
+      </FormSection>
 
       <FormSection
         icon="returns"

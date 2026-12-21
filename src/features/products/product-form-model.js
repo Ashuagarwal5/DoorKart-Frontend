@@ -9,6 +9,8 @@ import { parseLocalInput, toLocalInput } from '@/utils/sale';
  */
 
 export const MAX_UNITS = 1_000_000;
+/** The largest minimum order quantity: one order line can hold at most 100 (the backend enforces the same). */
+export const MAX_MIN_ORDER_QUANTITY = 100;
 export const NAME_LIMIT = 200;
 export const GST_RATES = [0, 5, 12, 18, 28];
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -22,7 +24,7 @@ export const STEPS = [
   { title: 'Media & contents', fields: ['images', 'comboComponents'] },
   {
     title: 'Pricing, stock & visibility',
-    fields: ['mrpPaise', 'sellingPricePaise', 'salePricePaise', 'saleStartsAt', 'saleEndsAt', 'procurementCostPaise', 'gstRatePercent', 'hsnCode', 'stockQuantity', 'lowStockThreshold', 'allowBackorder', 'isReturnable', 'weightGrams', 'lengthMm', 'widthMm', 'heightMm'],
+    fields: ['mrpPaise', 'sellingPricePaise', 'salePricePaise', 'saleStartsAt', 'saleEndsAt', 'procurementCostPaise', 'gstRatePercent', 'hsnCode', 'stockQuantity', 'lowStockThreshold', 'allowBackorder', 'minOrderQuantity', 'isReturnable', 'weightGrams', 'lengthMm', 'widthMm', 'heightMm'],
   },
 ];
 
@@ -30,7 +32,7 @@ export const FIELD_LABELS = {
   name: 'Name', description: 'Description', categoryId: 'Category', sku: 'SKU', slug: 'Product URL', brand: 'Brand',
   images: 'Photos and videos', comboComponents: 'Combo contents',
   mrpPaise: 'MRP', sellingPricePaise: 'Selling price', salePricePaise: 'Sale price', saleStartsAt: 'Sale start', saleEndsAt: 'Sale end', procurementCostPaise: 'Cost price', gstRatePercent: 'GST slab', hsnCode: 'HSN code',
-  stockQuantity: 'Opening stock', lowStockThreshold: 'Low stock alert', allowBackorder: 'Out-of-stock behaviour', isReturnable: 'Returns',
+  stockQuantity: 'Opening stock', lowStockThreshold: 'Low stock alert', allowBackorder: 'Out-of-stock behaviour', minOrderQuantity: 'Minimum order quantity', isReturnable: 'Returns',
   weightGrams: 'Weight', lengthMm: 'Length', widthMm: 'Width', heightMm: 'Height',
 };
 
@@ -82,6 +84,8 @@ export function initialValues(product) {
     openingStock: '0',
     lowStockThreshold: product ? String(product.lowStockThreshold) : '5',
     allowBackorder: product?.allowBackorder ?? false,
+    // 1 means no minimum (also for a server that does not send it yet).
+    minOrderQuantity: String(product?.minOrderQuantity ?? 1),
     // Returnable unless the shop says otherwise (also for a server that does not send it yet).
     isReturnable: product?.isReturnable ?? true,
     weight: numberInput(product?.weightGrams),
@@ -185,6 +189,10 @@ export function validate(values, mode) {
 
   const isUnitCount = (text) => /^\d+$/.test(text.trim()) && Number(text) <= MAX_UNITS;
   if (!isCombo && !isUnitCount(values.lowStockThreshold)) errors.lowStockThreshold = 'Enter a whole number, 0 or more.';
+  // At most 100: one order line can hold 100, so a larger minimum could never be met.
+  if (!/^\d+$/.test(values.minOrderQuantity.trim()) || Number(values.minOrderQuantity) < 1 || Number(values.minOrderQuantity) > MAX_MIN_ORDER_QUANTITY) {
+    errors.minOrderQuantity = `Enter a whole number from 1 to ${MAX_MIN_ORDER_QUANTITY}. 1 means no minimum.`;
+  }
   if (mode === 'create' && !isCombo && !isUnitCount(values.openingStock)) {
     errors.stockQuantity = 'Enter a whole number, 0 or more.';
   }
@@ -229,6 +237,7 @@ export function toCreateInput(values) {
     stockQuantity: isCombo ? 0 : Number(values.openingStock),
     lowStockThreshold: isCombo ? 0 : Number(values.lowStockThreshold),
     allowBackorder: isCombo ? false : values.allowBackorder,
+    minOrderQuantity: Number(values.minOrderQuantity),
     isReturnable: values.isReturnable,
     weightGrams: parseWholeNumber(values.weight) ?? null,
     lengthMm: parseCmToMm(values.length) ?? null,
@@ -243,7 +252,7 @@ export function toCreateInput(values) {
 
 const UPDATABLE_FIELDS = [
   'name', 'description', 'categoryId', 'brand', 'sku', 'mrpPaise', 'sellingPricePaise', 'procurementCostPaise',
-  'gstRatePercent', 'hsnCode', 'lowStockThreshold', 'allowBackorder', 'isReturnable', 'weightGrams', 'lengthMm', 'widthMm', 'heightMm',
+  'gstRatePercent', 'hsnCode', 'lowStockThreshold', 'allowBackorder', 'minOrderQuantity', 'isReturnable', 'weightGrams', 'lengthMm', 'widthMm', 'heightMm',
   'isFeatured', 'isNew', 'isActive',
 ];
 
