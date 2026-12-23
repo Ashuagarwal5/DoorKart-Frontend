@@ -108,4 +108,8 @@ export const TEMPLATE_SUGGESTIONS = {
     title: 'Your review is back',
     body: 'Your review of {product_name} is visible on the product page again. Thank you!',
   },
+  PRODUCT_BACK_IN_STOCK: {
+    title: '{product_name} is back in stock',
+    body: "You asked us to tell you when {product_name} was back, and it is. We can't reserve it for you.",
+  },
 };

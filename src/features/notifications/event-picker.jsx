@@ -15,6 +15,7 @@ export const GROUP_STYLE = {
   Returns: { icon: 'returns', className: 'bg-warning-soft text-warning' },
   Account: { icon: 'customers', className: 'bg-info-soft text-info' },
   Reviews: { icon: 'star', className: 'bg-danger-soft text-danger' },
+  Products: { icon: 'inventory', className: 'bg-primary-soft text-primary' },
 };
 const styleFor = (group) => GROUP_STYLE[group] ?? { icon: 'event', className: 'bg-bg text-muted' };
 
