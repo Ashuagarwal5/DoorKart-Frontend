@@ -473,6 +473,11 @@ function Place({ place, name, phone }) {
           <span className="font-semibold">Delivery note:</span> {place.deliveryInstructions}
         </p>
       ) : null}
+      {place.pinPincodeMismatch ? (
+        <p className="mt-2 flex items-start gap-2 rounded-lg bg-warning-soft px-3 py-2 text-sm font-semibold text-warning">
+          <Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0" /> The pin may be wrong. Call the customer before you go.
+        </p>
+      ) : null}
       <div className="mt-2 flex flex-wrap gap-2">
         <a href={`tel:${phone}`} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line px-3 text-sm font-medium text-fg hover:bg-bg">
           <Icon name="call" className="h-4 w-4 text-primary" /> Call {phone}
