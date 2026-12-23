@@ -94,6 +94,18 @@ export const adjustInventory = (id, input) =>
     body: input,
   });
 
+// ---- Coupons (changes: super admin only) ----------------------------------------------
+
+export const fetchCoupons = (signal) => apiRequest('/coupons', { signal });
+
+export const createCoupon = (input) => apiRequest('/coupons', { method: 'POST', body: input });
+
+export const updateCoupon = (id, input) =>
+  apiRequest(`/coupons/${encodeURIComponent(id)}`, { method: 'PATCH', body: input });
+
+/** Only a coupon no order has used. */
+export const deleteCoupon = (id) => apiRequest(`/coupons/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
 // ---- Website home page ----------------------------------------------------------------
 
 export const fetchHomePage = (signal) => apiRequest('/home-page', { signal });
