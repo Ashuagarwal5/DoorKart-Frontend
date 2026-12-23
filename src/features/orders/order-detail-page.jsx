@@ -195,7 +195,7 @@ function OrderTotals({ order }) {
     <dl className="ml-auto w-full space-y-1.5 rounded-2xl border border-line bg-surface p-4 text-sm shadow-sm md:max-w-xs md:border-0 md:p-0 md:shadow-none">
       <TotalRow label="Subtotal">{formatCurrency(order.subtotalPaise)}</TotalRow>
       <TotalRow label="Delivery charge">{order.deliveryChargePaise === 0 ? 'Free' : formatCurrency(order.deliveryChargePaise)}</TotalRow>
-      <TotalRow label="Discount">{order.discountPaise === 0 ? '—' : `-${formatCurrency(order.discountPaise)}`}</TotalRow>
+      <TotalRow label={order.couponCode ? `Coupon ${order.couponCode}` : 'Discount'}>{order.discountPaise === 0 ? '—' : `-${formatCurrency(order.discountPaise)}`}</TotalRow>
       <div className="flex justify-between gap-4 border-t border-line pt-2 text-base font-bold text-fg">
         <dt>Grand total</dt>
         <dd className="tabular-nums">{formatCurrency(order.grandTotalPaise)}</dd>

@@ -82,7 +82,7 @@ export function OrderBill({ order }) {
           </div>
           {order.discountPaise > 0 ? (
             <div className="flex justify-between">
-              <dt>Discount</dt>
+              <dt>{order.couponCode ? `Coupon ${order.couponCode}` : 'Discount'}</dt>
               <dd>-{formatCurrency(order.discountPaise)}</dd>
             </div>
           ) : null}
