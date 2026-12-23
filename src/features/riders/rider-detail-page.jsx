@@ -16,6 +16,7 @@ import { OrderStatusBadge } from '@/components/ui/status-badge';
 import { useToast } from '@/components/ui/toast';
 import { CASH_ENTRY_LABEL } from '@/constants/payments';
 import { useAdmin } from '@/features/auth/auth-context';
+import { PhoneUpdates } from '@/features/riders/phone-updates';
 import { CorrectionDialog, HandoverDialog } from '@/features/riders/rider-cash-dialogs';
 import { useApiQuery } from '@/hooks/use-api-query';
 import { useUrlParams } from '@/hooks/use-url-params';
@@ -102,6 +103,7 @@ function RiderDetail({ rider, reload }) {
         </div>
       </div>
 
+      <PhoneUpdates rider={rider} onSettled={refresh} />
       <RiderPeriod rider={rider} />
       <CashEntries key={ledgerKey} riderId={rider.id} />
 

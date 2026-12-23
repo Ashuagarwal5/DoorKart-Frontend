@@ -17,6 +17,12 @@ export const downloadRiderHistory = (id, query) => apiDownload(`/riders/${at(id)
 export const recordHandover = (id, body) => apiRequest(`/riders/${at(id)}/handovers`, { method: 'POST', body });
 /** A signed correction of a rider's cash, with a reason. Super admins only. */
 export const recordCorrection = (id, body) => apiRequest(`/riders/${at(id)}/corrections`, { method: 'POST', body });
+/** Money updates from the rider's phone that the server refused: { open, settled }. */
+export const fetchSettlements = (id, query, signal) => apiRequest(`/riders/${at(id)}/settlements`, { query, signal });
+/** The records that could close one of them. */
+export const fetchSettlementMatches = (id, reportId, signal) => apiRequest(`/riders/${at(id)}/settlements/${at(reportId)}`, { signal });
+/** Closes one. Never changes money; "no money moved" needs a super admin's `currentPassword`. Safe to retry. */
+export const settlePhoneUpdate = (id, body) => apiRequest(`/riders/${at(id)}/settlements`, { method: 'POST', body });
 /** One shop day of money in and out, with every rider's balance. */
 export const fetchDailyCash = (date, signal) => apiRequest('/cash/daily', { query: { date }, signal });
 export const downloadDailyCash = (date) => apiDownload('/cash/daily/export', { query: { date } });

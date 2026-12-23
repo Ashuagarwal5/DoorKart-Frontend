@@ -40,6 +40,7 @@ export function RidersPage() {
             <p className="truncate text-xs text-muted">{rider.email}</p>
           </div>
           {rider.isActive ? null : <Badge tone="neutral">Inactive</Badge>}
+          {rider.openReports > 0 ? <Link href={`/riders/${rider.id}`}><Badge tone="warning">{rider.openReports === 1 ? '1 phone update to close' : `${rider.openReports} phone updates to close`}</Badge></Link> : null}
         </div>
       ),
     },
