@@ -234,13 +234,18 @@ function ProductDetails({ product }) {
   );
 }
 
-/** What is on the shelf and what open orders hold, under the availability pill. */
+/** What is on the shelf, what open orders hold and who waits for it, under the availability pill. */
 function StockCounts({ product }) {
   return (
     <span className="whitespace-nowrap text-xs text-muted">
       <b className="font-semibold text-fg">{product.stockQuantity}</b> on hand ·{" "}
       <b className="font-semibold text-fg">{product.reservedQuantity}</b>{" "}
       reserved
+      {product.waitingCount ? (
+        <span className="block font-semibold text-info">
+          {product.waitingCount} waiting for it
+        </span>
+      ) : null}
     </span>
   );
 }

@@ -17,6 +17,7 @@ import { EmptyState, QueryView, TableSkeleton } from '@/components/ui/states';
 import { ActiveBadge } from '@/components/ui/status-badge';
 import { AdjustStockDialog } from '@/features/inventory/adjust-stock-dialog';
 import { StockMeter } from '@/features/inventory/stock-meter';
+import { WaitingBadge } from '@/features/inventory/waiting-badge';
 import { CategoryChip, productKindLabel } from '@/features/products/product-table';
 import { useApiQuery } from '@/hooks/use-api-query';
 import { useUrlParams } from '@/hooks/use-url-params';
@@ -26,6 +27,7 @@ import { cn } from '@/utils/cn';
 
 const SORTS = [
   { value: '', label: 'Newest first' },
+  { value: 'waiting_desc', label: 'Most customers waiting' },
   { value: 'available_asc', label: 'Emptiest shelves first' },
   { value: 'stock_asc', label: 'Least on hand' },
   { value: 'stock_desc', label: 'Most on hand' },
@@ -141,6 +143,7 @@ export function InventoryPage() {
               {product.isActive ? null : <ActiveBadge isActive={false} />}
               <span className="rounded bg-bg px-1.5 py-0.5 font-mono text-[11px]">{product.sku}</span>
               <span>{productKindLabel(product)}</span>
+              <WaitingBadge count={product.waitingCount} />
             </p>
           </div>
         </div>

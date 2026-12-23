@@ -8,6 +8,7 @@ import { FieldShell, TextArea, controlClass } from '@/components/ui/field';
 import { Icon } from '@/components/ui/icons';
 import { Modal, ModalActions } from '@/components/ui/modal';
 import { useToast } from '@/components/ui/toast';
+import { waitingNote } from '@/features/inventory/waiting-note';
 import { adjustInventory } from '@/services/api/admin-api';
 import { ApiError, describeApiError } from '@/services/api/api-error';
 import { cn } from '@/utils/cn';
@@ -66,6 +67,7 @@ function AdjustStockForm({ product, preset, onClose, onAdjusted }) {
   const [isSaving, setIsSaving] = useState(false);
 
   const delta = parseDelta(deltaText);
+  const waiting = waitingNote(product, delta);
 
   /** The − and + buttons move the change by one unit. */
   const step = (amount) => {
@@ -169,6 +171,12 @@ function AdjustStockForm({ product, preset, onClose, onAdjusted }) {
       {delta !== null && delta < 0 ? (
         <p className="rounded-lg bg-warning-soft px-3 py-2 text-xs text-warning">
           This removes stock. The server will refuse it if it would leave fewer units than open orders have reserved.
+        </p>
+      ) : null}
+
+      {waiting ? (
+        <p role="status" className="flex items-start gap-2 rounded-lg bg-info-soft px-3 py-2 text-xs text-info">
+          <Icon name="bell" className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {waiting}
         </p>
       ) : null}
 
