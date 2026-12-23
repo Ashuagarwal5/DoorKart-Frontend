@@ -94,6 +94,14 @@ export const adjustInventory = (id, input) =>
     body: input,
   });
 
+// ---- Website home page ----------------------------------------------------------------
+
+export const fetchHomePage = (signal) => apiRequest('/home-page', { signal });
+
+/** `version` is the one the editor was opened with; `content: null` puts the website's standard page back. */
+export const saveHomePage = (version, content) =>
+  apiRequest('/home-page', { method: 'PUT', body: { version, content } });
+
 // ---- Categories and delivery areas ----------------------------------------------------
 
 export const fetchCategories = (signal) =>
