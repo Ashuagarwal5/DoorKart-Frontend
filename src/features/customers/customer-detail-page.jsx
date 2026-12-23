@@ -23,6 +23,7 @@ import { useNow } from '@/hooks/use-now';
 import { CANCELLED_BY_LABEL, ORDER_STATUS_LABEL, ORDER_STATUSES, PAYMENT_STATUS_LABEL, PAYMENT_STATUSES } from '@/constants/status';
 import { fetchCustomer, fetchCustomerOrders, updateCustomerFlag } from '@/services/api/admin-api';
 import { getErrorMessage } from '@/services/api/api-error';
+import { landmarkText } from '@/utils/address';
 import { cn } from '@/utils/cn';
 import { copyText } from '@/utils/clipboard';
 import { customerInitials, customerTags, FLAG_LABEL, timeAgo, whatsAppLink } from '@/utils/customer';
@@ -69,7 +70,7 @@ function Tile({ label, value, hint, tone }) {
 }
 
 function AddressCard({ address }) {
-  const lines = [address.addressLine1, address.addressLine2, address.landmark ? `Near ${address.landmark}` : null, `${address.area}, ${address.city} ${address.pincode}`].filter(Boolean);
+  const lines = [address.addressLine1, address.addressLine2, landmarkText(address.landmark), `${address.area}, ${address.city} ${address.pincode}`].filter(Boolean);
   const mapQuery = encodeURIComponent(`${address.addressLine1}, ${address.area}, ${address.city} ${address.pincode}`);
   return (
     <li className="rounded-xl border border-line p-3">

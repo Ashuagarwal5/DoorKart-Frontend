@@ -15,6 +15,7 @@ import { useAdmin } from '@/features/auth/auth-context';
 import { useApiQuery } from '@/hooks/use-api-query';
 import { ApiError, getErrorMessage } from '@/services/api/api-error';
 import { fetchMyLedger, fetchRiderToday, markDelivered, markDeliveryFailed, markPickedUp, markPickupMissed, startDelivery } from '@/services/api/riders-api';
+import { landmarkText, mapsLink } from '@/utils/address';
 import { cn } from '@/utils/cn';
 import { formatDate, formatDateTime } from '@/utils/date';
 import { formatCurrency, paiseToRupeeInput, parseRupeesToPaise } from '@/utils/money';
@@ -30,8 +31,7 @@ const isTaskChanged = (error) => error instanceof ApiError && error.code === 'TA
 const TASK_CHANGED_MESSAGE = 'This changed since the page loaded, so nothing was recorded. The list has been refreshed: check it and try again.';
 
 const addressLine = (place) =>
-  [place.addressLine1, place.addressLine2, place.landmark ? `near ${place.landmark}` : null, place.area, `${place.city} - ${place.pincode}`].filter(Boolean).join(', ');
-const mapsHref = (place) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${place.addressLine1}, ${place.area}, ${place.city} ${place.pincode}`)}`;
+  [place.addressLine1, place.addressLine2, landmarkText(place.landmark), place.area, `${place.city} - ${place.pincode}`].filter(Boolean).join(', ');
 
 /**
  * A rider's own work, made for a phone: each delivery and pickup with who, where, what and how much, and the
@@ -461,18 +461,24 @@ function Figure({ label, value, tone = 'text-fg' }) {
   );
 }
 
-/** Who and where, with big buttons to call and to open the map. */
+/** Who and where, with the customer's delivery note and big buttons to call and to open the map (at their pin, if any). */
 function Place({ place, name, phone }) {
+  const maps = mapsLink(place);
   return (
     <div className="mt-2">
       <p className="text-sm font-medium text-fg">{name}</p>
       <p className="text-xs text-muted">{addressLine(place)}</p>
+      {place.deliveryInstructions ? (
+        <p className="mt-2 whitespace-pre-line break-words rounded-lg bg-warning-soft px-3 py-2 text-sm text-fg">
+          <span className="font-semibold">Delivery note:</span> {place.deliveryInstructions}
+        </p>
+      ) : null}
       <div className="mt-2 flex flex-wrap gap-2">
         <a href={`tel:${phone}`} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line px-3 text-sm font-medium text-fg hover:bg-bg">
           <Icon name="call" className="h-4 w-4 text-primary" /> Call {phone}
         </a>
-        <a href={mapsHref(place)} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line px-3 text-sm font-medium text-fg hover:bg-bg">
-          <Icon name="location" className="h-4 w-4 text-primary" /> Open in Maps
+        <a href={maps.href} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line px-3 text-sm font-medium text-fg hover:bg-bg">
+          <Icon name="location" className="h-4 w-4 text-primary" /> {maps.label}
         </a>
       </div>
     </div>

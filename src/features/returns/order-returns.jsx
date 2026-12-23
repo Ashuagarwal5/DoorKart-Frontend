@@ -17,6 +17,7 @@ import { ApiError } from '@/services/api/api-error';
 import { createReturn, fetchOrderReturns, returnAction } from '@/services/api/returns-api';
 import { fetchRiders } from '@/services/api/riders-api';
 import { Dropdown } from '@/components/ui/dropdown';
+import { landmarkText } from '@/utils/address';
 import { cn } from '@/utils/cn';
 import { formatDate, formatDateTime } from '@/utils/date';
 import { formatCurrency, paiseToRupeeInput, parseRupeesToPaise } from '@/utils/money';
@@ -731,7 +732,7 @@ function ApproveFields({ row, amount, setAmount, timing, setTiming }) {
 
 /** The delivery address snapshot of the order, where the goods are collected from. */
 function PickupAddress({ order }) {
-  const line = [order.addressLine1, order.addressLine2, order.landmark ? `near ${order.landmark}` : null, order.area, `${order.city} - ${order.pincode}`].filter(Boolean).join(', ');
+  const line = [order.addressLine1, order.addressLine2, landmarkText(order.landmark), order.area, `${order.city} - ${order.pincode}`].filter(Boolean).join(', ');
   return (
     <div className="flex items-start gap-2 rounded-lg bg-surface px-3 py-2 text-sm ring-1 ring-line">
       <Icon name="location" className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
