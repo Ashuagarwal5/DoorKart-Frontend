@@ -103,7 +103,7 @@ function PreviewDetails({ values, pricing, categoryLabel, stock, isWeb, variant 
           {stock.tone === 'danger' ? 'Sold out' : variant === 'card' ? 'Add to cart' : 'ADD +'}
         </span>
       </div>
-      {values.isFeatured ? <p className="text-[11px] font-medium text-primary">★ Shown in Popular Products</p> : null}
+      {values.isFeatured ? <p className="text-[11px] font-medium text-primary">★ Shown in Our picks</p> : null}
     </div>
   );
 }

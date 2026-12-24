@@ -480,7 +480,7 @@ export function PricingStep({ values, set, errors, mode, product, pricing, disab
       <FormSection icon="eye" title="Visibility" description="Who can find this in the DoorKart app." aside={<Switch checked={values.isActive} onChange={(event) => set('isActive', event.target.checked)} disabled={disabled} label={values.isActive ? 'Live' : 'Hidden'} />}>
         {!values.isActive ? <p className="mb-3 rounded-lg bg-warning-soft px-3 py-2 text-xs text-warning">Hidden products are saved, but customers cannot see or order them.</p> : null}
         <div className="grid gap-3 sm:grid-cols-2">
-          <ToggleCard icon="star" checked={values.isFeatured} onChange={(event) => set('isFeatured', event.target.checked)} disabled={disabled} title="Featured" description="Shown on the home screen under Popular Products." />
+          <ToggleCard icon="star" checked={values.isFeatured} onChange={(event) => set('isFeatured', event.target.checked)} disabled={disabled} title="Featured" description="Shown under Our picks in the app and Featured on the website." />
           <ToggleCard icon="bell" checked={values.isNew} onChange={(event) => set('isNew', event.target.checked)} disabled={disabled} title="New arrival" description="Listed in New Arrivals with a New tag." />
         </div>
       </FormSection>
