@@ -456,7 +456,7 @@ export function ProductForm({ categories, mode, product }) {
     : previewAvailable === null
       ? null
       : previewAvailable > 0
-        ? `${previewAvailable} unit${previewAvailable === 1 ? "" : "s"} ready on your shelf, so orders can be delivered right away${values.isFeatured ? " and it shows in Popular Products" : ""}.`
+        ? `${previewAvailable} unit${previewAvailable === 1 ? "" : "s"} ready on your shelf, so orders can be delivered right away${values.isFeatured ? " and it shows in Our picks" : ""}.`
         : values.allowBackorder
           ? "No stock yet: customers can still order, and see “Ships after restock”."
           : "No stock yet: customers will see it as Sold out until you add stock.";
