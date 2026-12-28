@@ -22,6 +22,7 @@ import { OrderBill } from '@/features/orders/order-bill';
 import { OrderProgress } from '@/features/orders/order-progress';
 import { OrderRiderCard } from '@/features/orders/order-rider-card';
 import { OrderLocationCheck } from '@/features/orders/order-location-check';
+import { OrderGoodsCheck, OrderHandoverCard } from '@/features/orders/order-handover';
 import { OrderTimeline } from '@/features/orders/order-timeline-card';
 import { currentEntry, statusLabel } from '@/features/orders/order-timeline';
 import { useToast } from '@/components/ui/toast';
@@ -218,6 +219,7 @@ function nextStep(order) {
         ? { icon: 'delivery', title: 'Out for delivery', hint: `Collect ${formatCurrency(order.amountDuePaise ?? order.grandTotalPaise)} in cash, then record the delivery and the payment.` }
         : { icon: 'delivery', title: 'Out for delivery', hint: 'Already paid in full: nothing to collect. Record the delivery when it is done.' };
     case 'DELIVERY_FAILED':
+      if (order.handover.goodsNeedChecking) return { icon: 'products', title: 'Check the returned goods first', hint: 'The customer refused them at the door. Check them below, then keep or cancel the order.' };
       return { icon: 'alert', title: 'Delivery failed', hint: 'Send it out again, or cancel the order.' };
     case 'DELIVERED':
       return order.paymentStatus === 'PENDING'
@@ -320,6 +322,8 @@ function OrderDetailContent({ order, reload }) {
 
           <div className="min-w-0 space-y-6">
             <OrderLocationCheck order={order} onChanged={reload} />
+            <OrderGoodsCheck order={order} onChanged={reload} />
+            <OrderHandoverCard order={order} onChanged={reload} />
 
             <OrderPaymentsCard order={order} onChanged={reload} />
 

@@ -4,11 +4,13 @@ import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { CheckboxField } from '@/components/ui/field';
 import { Dropdown } from '@/components/ui/dropdown';
 import { useToast } from '@/components/ui/toast';
 import { Icon } from '@/components/ui/icons';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useAdmin } from '@/features/auth/auth-context';
+import { OPEN_BOX_REASONS } from '@/constants/delivery';
 import { orderAction, ORDER_ACTION_DONE } from '@/constants/status';
 import { changeOrderStatus, recordCashCollected, reopenDelivery, undoCashCollection } from '@/services/api/admin-api';
 import { formatCurrency } from '@/utils/money';
@@ -120,11 +122,25 @@ const ACTION_ICON = {
 export function OrderActions({ order, onChanged, compact = false, quiet = false }) {
   const toast = useToast();
   const [confirming, setConfirming] = useState(null);
+  // What was found at the door, for orders with open-box items.
+  const [openBoxAccepted, setOpenBoxAccepted] = useState(false);
+  const [openBoxReason, setOpenBoxReason] = useState('');
+  const open = (status) => {
+    setOpenBoxAccepted(false);
+    setOpenBoxReason('');
+    setConfirming(status);
+  };
 
   /** Runs the change. A refusal (409) means the order moved on elsewhere, so refresh first. */
   const apply = async (status, note) => {
+    const door = {};
+    if (order.openBox && status === 'DELIVERED') {
+      if (!openBoxAccepted) throw new ApiError('OPEN_BOX_CHECK_REQUIRED', 'Tick the box once the customer has looked at the open-box items and accepts them.');
+      door.openBoxAccepted = true;
+    }
+    if (order.openBox && status === 'DELIVERY_FAILED' && openBoxReason) door.openBoxReason = openBoxReason;
     try {
-      await changeOrderStatus(order.id, status, note);
+      await changeOrderStatus(order.id, status, note, door);
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
         onChanged();
@@ -168,7 +184,7 @@ export function OrderActions({ order, onChanged, compact = false, quiet = false 
               variant={isNegative ? 'secondary' : 'primary'}
               className={cn('gap-1.5 whitespace-nowrap', isNegative && '!text-danger')}
               aria-label={compact ? `${action.label} ${order.orderNumber}` : undefined}
-              onClick={() => setConfirming(status)}>
+              onClick={() => open(status)}>
               <Icon name={ACTION_ICON[status]} className="h-4 w-4" />
               {compact ? null : action.label}
             </Button>
@@ -187,8 +203,33 @@ export function OrderActions({ order, onChanged, compact = false, quiet = false 
         onClose={() => setConfirming(null)}
         onConfirm={(note) => (confirming ? apply(confirming, note) : Promise.resolve())}>
         {confirmation?.body}
+        {confirming === 'DELIVERED' ? <CodeNotice verification={order.handover?.verification} /> : null}
+        {order.openBox && confirming === 'DELIVERED' ? (
+          <CheckboxField label="The customer looked at the open-box items and accepts them" checked={openBoxAccepted} onChange={(event) => setOpenBoxAccepted(event.target.checked)} />
+        ) : null}
+        {order.openBox && confirming === 'DELIVERY_FAILED' ? (
+          <Dropdown
+            label="Did the customer refuse open-box items?"
+            value={openBoxReason}
+            onChange={setOpenBoxReason}
+            options={[{ value: '', label: 'No, something else happened' }, ...OPEN_BOX_REASONS.map((reason) => ({ value: reason.value, label: `Yes: ${reason.label.toLowerCase()}` }))]}
+          />
+        ) : null}
+        {openBoxReason ? <p>The goods must be checked when they are back, before the order can go out again or be cancelled.</p> : null}
       </ConfirmDialog>
     </>
+  );
+}
+
+/** Said before "Delivered" when the customer's code was not checked yet. The server refuses it when a code is required. */
+function CodeNotice({ verification }) {
+  if (!verification || verification.state === 'VERIFIED') return null;
+  return (
+    <p className="rounded-lg bg-warning-soft px-3 py-2 text-warning">
+      {verification.rule === 'REQUIRED'
+        ? 'This order needs the customer’s delivery code first, or a confirmation by phone. See "Check at the door" on this page.'
+        : 'The customer’s delivery code was not checked. The order will show "Delivered without a code".'}
+    </p>
   );
 }
 

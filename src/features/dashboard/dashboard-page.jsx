@@ -118,6 +118,7 @@ function attentionItems(data) {
   const low = data.lowStockCount;
   const returns = data.openReturns ?? 0;
   const pickups = data.returnPickupsDue ?? 0;
+  const refused = data.goodsNeedChecking ?? 0;
 
   const items = [
     {
@@ -181,6 +182,15 @@ function attentionItems(data) {
       label: plural(pickups, 'Return pickup due today', 'Return pickups due today'),
       hint: 'Collect the goods, or mark the pickup missed',
       href: '/returns?status=APPROVED&goods=PICKUP_SCHEDULED',
+      tone: 'warning',
+    },
+    {
+      key: 'refused',
+      icon: 'products',
+      count: refused,
+      label: plural(refused, 'Refused order to check', 'Refused orders to check'),
+      hint: 'Open-box goods that came back',
+      href: '/orders?goodsNeedChecking=true',
       tone: 'warning',
     },
     {
@@ -381,6 +391,8 @@ function DashboardContent({ data }) {
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-muted">
             Average delivered order: <strong className="text-fg">{delivered.value > 0 ? formatCurrency(Math.round(revenue.value / delivered.value)) : '—'}</strong>
+            {data.deliveredWithoutCodeToday > 0 ? <> · Delivered without a code today: <strong className="text-fg">{data.deliveredWithoutCodeToday}</strong></> : null}
+            {data.deliveriesAssistedToday > 0 ? <> · Confirmed by phone today: <strong className="text-fg">{data.deliveriesAssistedToday}</strong></> : null}
           </p>
           <div role="group" aria-label="Period" className="flex rounded-lg border border-line bg-surface p-1">
             {PERIODS.map((entry) => (

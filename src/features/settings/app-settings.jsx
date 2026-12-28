@@ -5,7 +5,7 @@ import { useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { TextField } from '@/components/ui/field';
+import { SelectField, TextField } from '@/components/ui/field';
 import { Icon } from '@/components/ui/icons';
 import { QueryView, FormSkeleton } from '@/components/ui/states';
 import { Switch } from '@/components/ui/switch';
@@ -24,6 +24,7 @@ import { cn } from '@/utils/cn';
 const GROUP_META = {
   shop: { icon: 'location', title: 'Shop details' },
   orders: { icon: 'orders', title: 'Orders' },
+  delivery: { icon: 'delivery', title: 'Delivery' },
   returns: { icon: 'returns', title: 'Returns' },
   app: { icon: 'phone', title: 'Customer app' },
   signin: { icon: 'lock', title: 'Customer sign-in' },
@@ -31,7 +32,7 @@ const GROUP_META = {
   google: { icon: 'key', title: 'Google sign-in' },
   reviews: { icon: 'star', title: 'Reviews' },
 };
-const GROUP_ORDER = ['shop', 'orders', 'returns', 'app', 'signin', 'email', 'google', 'reviews'];
+const GROUP_ORDER = ['shop', 'orders', 'delivery', 'returns', 'app', 'signin', 'email', 'google', 'reviews'];
 const STATUS_TONE = { success: 'text-success', warning: 'text-warning', danger: 'text-danger', neutral: 'text-muted' };
 
 /** Common providers: filling host, port and SSL is where most setups go wrong. */
@@ -115,6 +116,11 @@ function groupStatus(group, values, view) {
       return on('orders.autoCancelEnabled')
         ? { text: `Unconfirmed orders cancelled after ${values['orders.autoCancelHours'] || '48'} h`, tone: 'success' }
         : { text: 'Unconfirmed orders are never cancelled automatically', tone: 'warning' };
+    case 'delivery': {
+      const code = { OPTIONAL: 'Code optional', REQUIRED: 'Code required' }[values['delivery.verificationMode']] ?? 'Code off';
+      const openBox = on('delivery.openBoxEnabled');
+      return { text: `${code}, open-box ${openBox ? 'on' : 'off'}`, tone: openBox || code !== 'Code off' ? 'success' : 'neutral' };
+    }
     case 'returns':
       return on('returns.customerRequestsEnabled')
         ? { text: `Customers can ask within ${values['returns.windowDays'] || '7'} days of delivery`, tone: 'success' }
@@ -516,6 +522,15 @@ function SettingField({ setting, state, setState, error, disabled, secretsKeyCon
           </button>
         ) : null}
       </div>
+    );
+  }
+
+  if (setting.type === 'choice') {
+    return (
+      <SelectField label={setting.label} hint={setting.description ?? undefined} value={state.values[key] ?? ''} error={error} disabled={disabled}
+        onChange={(event) => setState((current) => ({ ...current, values: { ...current.values, [key]: event.target.value } }))}>
+        {(setting.options ?? []).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </SelectField>
     );
   }
 

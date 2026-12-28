@@ -4,17 +4,21 @@ import { useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { TextArea, TextField } from '@/components/ui/field';
+import { CheckboxField, TextArea, TextField } from '@/components/ui/field';
 import { Icon } from '@/components/ui/icons';
 import { Modal, ModalActions } from '@/components/ui/modal';
 import { CardsSkeleton, EmptyState, QueryView } from '@/components/ui/states';
 import { useToast } from '@/components/ui/toast';
 import { Tooltip } from '@/components/ui/tooltip';
+import { OPEN_BOX_REASONS } from '@/constants/delivery';
 import { CASH_ENTRY_LABEL } from '@/constants/payments';
 import { useAdmin } from '@/features/auth/auth-context';
+import { CodeCheck, VerifiedNote } from '@/features/delivery/code-check';
 import { useApiQuery } from '@/hooks/use-api-query';
 import { ApiError, getErrorMessage } from '@/services/api/api-error';
-import { fetchMyLedger, fetchRiderToday, markDelivered, markDeliveryFailed, markPickedUp, markPickupMissed, startDelivery } from '@/services/api/riders-api';
+import {
+  fetchDeliveryCode, fetchMyLedger, fetchRiderToday, markDelivered, markDeliveryFailed, markPickedUp, markPickupMissed, sendDeliveryCode, startDelivery, verifyDeliveryCode,
+} from '@/services/api/riders-api';
 import { landmarkText, mapsLink } from '@/utils/address';
 import { cn } from '@/utils/cn';
 import { formatDate, formatDateTime } from '@/utils/date';
@@ -72,6 +76,12 @@ function DayBody({ data, onChanged }) {
   const toCollect = data.deliveries.reduce((sum, row) => sum + row.amountDuePaise, 0);
   const toHandBack = data.pickups.reduce((sum, row) => sum + row.refundAtDoorPaise, 0);
   const close = () => setDialog(null);
+  const atDoor = dialog?.kind === 'delivered' || dialog?.kind === 'refused';
+  // A code may have been sent or checked meanwhile, so the list is read again.
+  const closeDelivered = () => {
+    close();
+    onChanged();
+  };
   return (
     <div className="space-y-5">
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -107,9 +117,11 @@ function DayBody({ data, onChanged }) {
                 {row.items.map((item) => (
                   <li key={`${item.productName}-${item.packLabel ?? ''}`}>
                     {item.productName}{item.packLabel ? <span className="text-muted"> · {item.packLabel}</span> : null} <span className="text-muted">× {item.quantity}</span>
+                    {item.openBox ? <span className="ml-1.5 rounded bg-primary-soft px-1.5 py-0.5 text-[11px] font-medium text-primary">Open-box</span> : null}
                   </li>
                 ))}
               </ul>
+              <DoorSteps row={row} />
               <p className={cn('mt-3 rounded-xl px-3 py-2 text-sm font-semibold', row.amountDuePaise > 0 ? 'bg-primary-soft text-primary' : 'bg-success-soft text-success')}>
                 {row.amountDuePaise > 0
                   ? `Collect ${formatCurrency(row.amountDuePaise)}${row.amountDuePaise < row.totalPaise ? ` (of ${formatCurrency(row.totalPaise)}, part already paid)` : ''}`
@@ -168,8 +180,10 @@ function DayBody({ data, onChanged }) {
         </section>
       ) : null}
 
-      <Modal open={dialog?.kind === 'delivered'} onClose={close} title="Delivered?" description={dialog?.kind === 'delivered' ? `${dialog.row.orderNumber} · ${dialog.row.customerName}` : undefined}>
-        {dialog?.kind === 'delivered' ? <DeliveredForm row={dialog.row} onClose={close} onDone={onChanged} /> : null}
+      {/* One window for both, as a refusal can follow from "Delivered": a window closing late would close the next one too. */}
+      <Modal open={atDoor} onClose={closeDelivered} title={dialog?.kind === 'refused' ? 'Open-box items refused' : 'Delivered?'} description={atDoor ? `${dialog.row.orderNumber} · ${dialog.row.customerName}` : undefined}>
+        {dialog?.kind === 'delivered' ? <DeliveredForm row={dialog.row} onClose={close} onCancel={closeDelivered} onDone={onChanged} onRefused={() => setDialog({ kind: 'refused', row: dialog.row })} /> : null}
+        {dialog?.kind === 'refused' ? <RefusedForm row={dialog.row} onClose={close} onDone={onChanged} /> : null}
       </Modal>
       <Modal open={dialog?.kind === 'failed'} onClose={close} title="Couldn't deliver" description={dialog?.kind === 'failed' ? `${dialog.row.orderNumber} · ${dialog.row.customerName}` : undefined}>
         {dialog?.kind === 'failed' ? (
@@ -241,6 +255,11 @@ function DeliveryActions({ row, onOpen, onChanged }) {
         <Button className="min-h-11 gap-1.5 !text-danger" onClick={() => onOpen({ kind: 'failed', row })}>
           <Icon name="alert" className="h-4 w-4" /> Couldn&apos;t deliver
         </Button>
+        {hasOpenBox(row) ? (
+          <Button className="col-span-2 min-h-11 gap-1.5 !text-danger" onClick={() => onOpen({ kind: 'refused', row })}>
+            <Icon name="products" className="h-4 w-4" /> Customer refused the open-box items
+          </Button>
+        ) : null}
       </div>
     );
   }
@@ -251,9 +270,49 @@ function Failure({ error }) {
   return error ? <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p> : null;
 }
 
-/** Delivered, with the cash taken. Prefilled with what is due; less is allowed (the rest stays due). */
-function DeliveredForm({ row, onClose, onDone }) {
+const hasOpenBox = (row) => row.items.some((item) => item.openBox);
+
+function codeStepText({ state, canSend, rule }) {
+  if (state === 'VERIFIED') return 'The delivery is verified.';
+  if (!canSend) return rule === 'REQUIRED' ? 'No code can be sent for this order. Call the shop from the door.' : 'No code can be sent for this order.';
+  return rule === 'REQUIRED' ? 'Ask for the customer’s delivery code.' : 'Ask for the customer’s delivery code if you can.';
+}
+
+/** What the customer's door asks for besides the cash, so the rider knows before ringing the bell. */
+function DoorSteps({ row }) {
+  if (row.orderStatus !== 'OUT_FOR_DELIVERY') return null;
+  const steps = [
+    row.verification && codeStepText(row.verification),
+    hasOpenBox(row) && 'Let the customer look at the open-box items before they pay.',
+  ].filter(Boolean);
+  if (steps.length === 0) return null;
+  return (
+    <ul className="mt-3 space-y-1 rounded-xl bg-bg px-3 py-2 text-sm text-fg">
+      {steps.map((step) => <li key={step} className="flex items-start gap-2"><Icon name="info" className="mt-0.5 h-4 w-4 shrink-0 text-primary" /> {step}</li>)}
+    </ul>
+  );
+}
+
+/** The list is out of date (moved, sent out again...): says so, closes the form and reads the list again. */
+function closeIfTaskChanged(failure, { toast, onClose, onDone }) {
+  const gone = failure instanceof ApiError && failure.status === 404;
+  if (!isTaskChanged(failure) && !gone) return false;
+  toast.error(gone ? getErrorMessage(failure) : TASK_CHANGED_MESSAGE);
+  onClose();
+  onDone();
+  return true;
+}
+
+/**
+ * Delivered: first the customer's code (when the order needs one), then the open-box check, then the cash. The cash
+ * is prefilled with what is due; less is allowed (the rest stays due).
+ */
+function DeliveredForm({ row, onClose, onCancel, onDone, onRefused }) {
   const toast = useToast();
+  const [verification, setVerification] = useState(row.verification);
+  const [withoutCode, setWithoutCode] = useState(false);
+  const openBox = hasOpenBox(row);
+  const [accepted, setAccepted] = useState(false);
   const due = row.amountDuePaise;
   const [amount, setAmount] = useState(() => (due > 0 ? paiseToRupeeInput(due) : '0'));
   const [error, setError] = useState(null);
@@ -261,8 +320,33 @@ function DeliveredForm({ row, onClose, onDone }) {
   // One retry key while this form is open: a double tap or a retry on a weak signal records it once.
   const [requestId] = useState(randomId);
 
+  if (verification && verification.state !== 'VERIFIED' && !withoutCode) {
+    const read = (answer) => answer.verification;
+    return (
+      <div className="space-y-4">
+        <CodeCheck
+          verification={verification}
+          send={() => sendDeliveryCode(row.id, { attemptKey: row.attemptKey }).then(read)}
+          verify={(code) => verifyDeliveryCode(row.id, { code, attemptKey: row.attemptKey }).then(read)}
+          refresh={() => fetchDeliveryCode(row.id).then(read)}
+          onChange={setVerification}
+          onRefused={(failure) => closeIfTaskChanged(failure, { toast, onClose, onDone })}
+          shopHelp="Call the shop: they can confirm the delivery with the customer by phone."
+        />
+        <ModalActions>
+          <Button type="button" onClick={onCancel}>Not yet</Button>
+          {verification.rule === 'OPTIONAL' ? <Button type="button" onClick={() => setWithoutCode(true)}>Continue without a code</Button> : null}
+        </ModalActions>
+      </div>
+    );
+  }
+
   const submit = async (event) => {
     event.preventDefault();
+    if (openBox && !accepted) {
+      setError('Let the customer look at the open-box items, then tick the box if they accept them.');
+      return;
+    }
     const paise = amount.trim() === '' ? 0 : parseRupeesToPaise(amount);
     if (paise === null) {
       setError('Enter the cash you collected, like 450 or 449.50. Enter 0 if you took none.');
@@ -275,7 +359,7 @@ function DeliveredForm({ row, onClose, onDone }) {
     setBusy(true);
     setError(null);
     try {
-      const result = await markDelivered(row.id, { requestId, cashCollectedPaise: paise, attemptKey: row.attemptKey });
+      const result = await markDelivered(row.id, { requestId, cashCollectedPaise: paise, attemptKey: row.attemptKey, ...(openBox ? { openBoxAccepted: true } : {}) });
       toast.success(paise > 0 ? `Delivered. ${formatCurrency(paise)} cash recorded; you now hold ${formatCurrency(result.cashInHandPaise)}.` : 'Delivered.');
       onClose();
       onDone();
@@ -288,12 +372,26 @@ function DeliveredForm({ row, onClose, onDone }) {
       }
       setError(getErrorMessage(failure));
       setBusy(false);
+      // The check no longer counts (money was given back since, or it is too old): start again with the code.
+      if (failure instanceof ApiError && failure.code === 'VERIFICATION_REQUIRED') {
+        toast.error(getErrorMessage(failure));
+        setWithoutCode(false);
+        fetchDeliveryCode(row.id).then((answer) => setVerification(answer.verification), () => undefined);
+      }
       if (failure instanceof ApiError && failure.status === 404) onDone();
     }
   };
 
   return (
     <form onSubmit={submit} className="space-y-4">
+      {verification?.state === 'VERIFIED' ? <VerifiedNote verification={verification} /> : null}
+      {openBox ? (
+        <div className="space-y-3 rounded-xl border border-line p-3">
+          <p className="text-sm text-fg">Let the customer look at the open-box items <strong>before</strong> you take any cash.</p>
+          <CheckboxField label="The customer looked at them and accepts them" checked={accepted} disabled={busy} onChange={(event) => setAccepted(event.target.checked)} />
+          <button type="button" disabled={busy} onClick={onRefused} className="text-sm font-semibold text-danger hover:underline">The customer refuses them</button>
+        </div>
+      ) : null}
       {due > 0 ? (
         <>
           <p className="text-sm text-fg">The customer should pay <strong>{formatCurrency(due)}</strong> in cash.</p>
@@ -304,8 +402,62 @@ function DeliveredForm({ row, onClose, onDone }) {
       )}
       <Failure error={error} />
       <ModalActions>
-        <Button type="button" onClick={onClose} disabled={busy}>Not yet</Button>
+        <Button type="button" onClick={onCancel} disabled={busy}>Not yet</Button>
         <Button type="submit" variant="primary" loading={busy}>Yes, delivered</Button>
+      </ModalActions>
+    </form>
+  );
+}
+
+/** The customer refused open-box items: why, in the shop's own list, and a note. Nothing is delivered and no cash is taken. */
+function RefusedForm({ row, onClose, onDone }) {
+  const toast = useToast();
+  const [reason, setReason] = useState('');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [requestId] = useState(randomId);
+
+  const submit = async (event) => {
+    event.preventDefault();
+    const chosen = OPEN_BOX_REASONS.find((entry) => entry.value === reason);
+    if (!chosen) {
+      setError('Choose why the customer refused them.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const detail = note.trim();
+      await markDeliveryFailed(row.id, {
+        reason: `Customer refused at the door: ${chosen.label.toLowerCase()}${detail ? `. ${detail}` : ''}`,
+        openBoxReason: reason, requestId, attemptKey: row.attemptKey,
+      });
+      toast.success('Recorded. Bring all the goods back to the shop.');
+      onClose();
+      onDone();
+    } catch (failure) {
+      if (closeIfTaskChanged(failure, { toast, onClose, onDone })) return;
+      setError(getErrorMessage(failure));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <p className="rounded-xl bg-warning-soft px-3 py-2 text-sm font-semibold text-warning">Take no cash. If you already did, give it back. Bring all the goods of this order back to the shop.</p>
+      <div role="group" aria-label="Why did they refuse?" className="flex flex-wrap gap-2">
+        {OPEN_BOX_REASONS.map((entry) => (
+          <button key={entry.value} type="button" aria-pressed={reason === entry.value} onClick={() => setReason(entry.value)} className={cn('rounded-full border px-3 py-1.5 text-sm', reason === entry.value ? 'border-primary bg-primary text-on-primary' : 'border-line bg-surface text-fg hover:border-primary')}>
+            {entry.label}
+          </button>
+        ))}
+      </div>
+      <TextArea label="Note (optional)" rows={2} maxLength={200} placeholder="e.g. Corner of the box is crushed" value={note} onChange={(event) => setNote(event.target.value)} />
+      <Failure error={error} />
+      <ModalActions>
+        <Button type="button" onClick={onClose} disabled={busy}>Back</Button>
+        <Button type="submit" variant="danger" loading={busy}>Mark not delivered</Button>
       </ModalActions>
     </form>
   );

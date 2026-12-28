@@ -48,7 +48,13 @@ export const fetchMyLedger = (query, signal) => apiRequest('/rider/ledger', { qu
 export const startDelivery = (orderId, body) => apiRequest(`/rider/orders/${at(orderId)}/start`, { method: 'POST', body });
 /** Delivered, with the cash taken at the door (0 when none). Safe to retry with the same requestId. */
 export const markDelivered = (orderId, body) => apiRequest(`/rider/orders/${at(orderId)}/delivered`, { method: 'POST', body });
-/** The delivery did not happen: `body` is { reason, requestId, attemptKey }. */
+/** Where the customer's delivery code stands ({ verification }), for example after the shop helped. Never the code. */
+export const fetchDeliveryCode = (orderId) => apiRequest(`/rider/orders/${at(orderId)}/code`);
+/** Sends the customer their code, or the same one again: `body` is { attemptKey }. */
+export const sendDeliveryCode = (orderId, body) => apiRequest(`/rider/orders/${at(orderId)}/code`, { method: 'POST', body });
+/** Checks the code the customer read out: `body` is { code, attemptKey }. */
+export const verifyDeliveryCode = (orderId, body) => apiRequest(`/rider/orders/${at(orderId)}/verify`, { method: 'POST', body });
+/** The delivery did not happen: `body` is { reason, requestId, attemptKey, openBoxReason? }. */
 export const markDeliveryFailed = (orderId, body) => apiRequest(`/rider/orders/${at(orderId)}/failed`, { method: 'POST', body });
 /** Goods collected; the receipt number is needed when a refund is handed back at the door. */
 export const markPickedUp = (caseId, body) => apiRequest(`/rider/pickups/${at(caseId)}/picked-up`, { method: 'POST', body });

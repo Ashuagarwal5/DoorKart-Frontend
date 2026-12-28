@@ -58,6 +58,30 @@ export function StaffPage() {
   return <StaffList currentAdminId={admin.id} />;
 }
 
+/** Extra things a super admin can allow one admin to do. Each switch is confirmed with a password. */
+const PERMISSIONS = {
+  canCheckLocations: {
+    icon: 'location',
+    badge: 'Checks locations',
+    allow: 'Allow location checks',
+    stop: 'Stop location checks',
+    allowTitle: 'Allow this person to check locations?',
+    stopTitle: 'Stop this person checking locations?',
+    can: 'confirm order addresses',
+    about: 'Some orders wait until someone calls the customer to confirm the address (their area delivers only within a distance of the shop, and they came without a map pin).',
+  },
+  canVerifyDeliveries: {
+    icon: 'call',
+    badge: 'Confirms deliveries',
+    allow: 'Allow phone confirmation',
+    stop: 'Stop phone confirmation',
+    allowTitle: 'Allow this person to confirm deliveries by phone?',
+    stopTitle: 'Stop this person confirming deliveries by phone?',
+    can: 'confirm deliveries by phone',
+    about: 'When a customer’s delivery code cannot be used, someone calls the customer to confirm that the goods arrived, and the order can then be delivered without the code.',
+  },
+};
+
 function StaffList({ currentAdminId }) {
   const toast = useToast();
   const query = useApiQuery('staff', fetchStaff);
@@ -66,7 +90,10 @@ function StaffList({ currentAdminId }) {
   const [resetting, setResetting] = useState(null);
   const [deactivating, setDeactivating] = useState(null);
   const [changingRole, setChangingRole] = useState(null);
-  const [togglingLocations, setTogglingLocations] = useState(null);
+  // Which extra permission is being switched, and for whom: { key, member }.
+  const [toggling, setToggling] = useState(null);
+  const permission = toggling ? PERMISSIONS[toggling.key] : null;
+  const hasPermission = Boolean(toggling?.member[toggling.key]);
   const [activating, setActivating] = useState(null);
   const [unlocking, setUnlocking] = useState(null);
   // Bumped after each staff change, so the Security activity list shows the new entry.
@@ -136,7 +163,7 @@ function StaffList({ currentAdminId }) {
         ) : (
           <span className="flex flex-col items-start gap-1">
             <span className="whitespace-nowrap text-sm text-fg">Admin</span>
-            {member.canCheckLocations ? <Badge tone="info">Checks locations</Badge> : null}
+            {Object.entries(PERMISSIONS).map(([key, permission]) => (member[key] ? <Badge key={key} tone="info">{permission.badge}</Badge> : null))}
           </span>
         ),
     },
@@ -192,14 +219,14 @@ function StaffList({ currentAdminId }) {
                 <Icon name="key" className="h-[18px] w-[18px]" />
               </button>
             </Tooltip>
-            {member.role === 'ADMIN' ? (
-              <Tooltip label={member.canCheckLocations ? 'Stop location checks' : 'Allow location checks'}>
-                <button type="button" aria-label={`${member.canCheckLocations ? 'Stop location checks' : 'Allow location checks'}: ${member.name}`}
-                  onClick={() => setTogglingLocations(member)} className={cn(ACTION, member.canCheckLocations ? 'text-primary hover:bg-primary-soft' : 'text-muted hover:bg-bg hover:text-fg')}>
-                  <Icon name="location" className="h-[18px] w-[18px]" />
+            {member.role === 'ADMIN' ? Object.entries(PERMISSIONS).map(([key, permission]) => (
+              <Tooltip key={key} label={member[key] ? permission.stop : permission.allow}>
+                <button type="button" aria-label={`${member[key] ? permission.stop : permission.allow}: ${member.name}`}
+                  onClick={() => setToggling({ key, member })} className={cn(ACTION, member[key] ? 'text-primary hover:bg-primary-soft' : 'text-muted hover:bg-bg hover:text-fg')}>
+                  <Icon name={permission.icon} className="h-[18px] w-[18px]" />
                 </button>
               </Tooltip>
-            ) : null}
+            )) : null}
             <Tooltip label={member.role === 'ADMIN' ? 'Make super admin' : 'Make admin'}>
               <button type="button" aria-label={`${member.role === 'ADMIN' ? 'Make super admin' : 'Make admin'}: ${member.name}`}
                 onClick={() => setChangingRole(member)} className={cn(ACTION, 'text-primary hover:bg-primary-soft')}>
@@ -320,23 +347,21 @@ function StaffList({ currentAdminId }) {
       </PasswordConfirmDialog>
 
       <PasswordConfirmDialog
-        open={togglingLocations !== null}
-        title={togglingLocations?.canCheckLocations ? 'Stop this person checking locations?' : 'Allow this person to check locations?'}
-        confirmLabel={togglingLocations?.canCheckLocations ? 'Stop location checks' : 'Allow location checks'}
-        onClose={() => setTogglingLocations(null)}
+        open={toggling !== null}
+        title={toggling ? (hasPermission ? permission.stopTitle : permission.allowTitle) : ''}
+        confirmLabel={toggling ? (hasPermission ? permission.stop : permission.allow) : ''}
+        onClose={() => setToggling(null)}
         onConfirm={async (currentPassword) => {
-          if (!togglingLocations) return;
-          const allow = !togglingLocations.canCheckLocations;
-          await updateStaff(togglingLocations.id, { canCheckLocations: allow, currentPassword });
-          toast.success(allow ? `${togglingLocations.name} can now confirm order addresses.` : `${togglingLocations.name} can no longer confirm order addresses.`);
+          if (!toggling) return;
+          await updateStaff(toggling.member.id, { [toggling.key]: !hasPermission, currentPassword });
+          toast.success(`${toggling.member.name} ${hasPermission ? 'can no longer' : 'can now'} ${permission.can}.`);
           changed();
         }}>
         <p>
-          Some orders wait until someone calls the customer to confirm the address (their area delivers only within a
-          distance of the shop, and they came without a map pin). <strong>{togglingLocations?.name}</strong>{' '}
-          {togglingLocations?.canCheckLocations ? 'will no longer be able to record that check.' : 'will be able to record that check. Each one is saved in the security activity.'}
+          {permission?.about} <strong>{toggling?.member.name}</strong>{' '}
+          {hasPermission ? 'will no longer be able to do this.' : 'will be able to do this. Each time is saved in the security activity.'}
         </p>
-        <p>Super admins can always record it.</p>
+        <p>Super admins can always do it.</p>
       </PasswordConfirmDialog>
 
       <PasswordConfirmDialog

@@ -9,6 +9,7 @@ import { DatePicker } from '@/components/ui/date-picker';
 import { Dropdown } from '@/components/ui/dropdown';
 import { Pagination, toPageSize } from '@/components/ui/pagination';
 import { QueryView, TableSkeleton } from '@/components/ui/states';
+import { ASSIST_REASON_LABEL } from '@/constants/delivery';
 import { useApiQuery } from '@/hooks/use-api-query';
 import { fetchSecurityEvents } from '@/services/api/admin-api';
 import { formatDateTime } from '@/utils/date';
@@ -28,7 +29,11 @@ const ACTIONS = {
   NOTIFICATION_PROVIDER_CHANGED: { label: 'Push notification setup changed', tone: 'warning' },
   STAFF_PERMISSION_CHANGED: { label: 'Permission changed', tone: 'warning' },
   LOCATION_CHECKED: { label: 'Order address checked by phone', tone: 'info' },
+  DELIVERY_VERIFICATION_ASSISTED: { label: 'Delivery confirmed by phone', tone: 'warning' },
+  GOODS_CHECKED: { label: 'Refused goods checked', tone: 'info' },
 };
+
+const PERMISSION = { canCheckLocations: 'check order addresses', canVerifyDeliveries: 'confirm deliveries by phone' };
 
 /** What changed, in a few words, from the entry's details (roles, flags, counts and setting names; never secrets). */
 function describe(event) {
@@ -52,9 +57,13 @@ function describe(event) {
         .filter(Boolean)
         .join(' · ');
     case 'STAFF_PERMISSION_CHANGED':
-      return details.permission === 'canCheckLocations' ? (details.to ? 'May now check order addresses' : 'May no longer check order addresses') : String(details.permission ?? '');
+      return PERMISSION[details.permission] ? `${details.to ? 'May now' : 'May no longer'} ${PERMISSION[details.permission]}` : String(details.permission ?? '');
     case 'LOCATION_CHECKED':
       return details.note ? String(details.note) : '';
+    case 'DELIVERY_VERIFICATION_ASSISTED':
+      return [ASSIST_REASON_LABEL[details.reason] ?? details.reason, details.note].filter(Boolean).join(' · ');
+    case 'GOODS_CHECKED':
+      return [details.decision === 'CANCEL' ? 'Order cancelled' : 'Order kept', details.writtenOffUnits > 0 && `${details.writtenOffUnits} written off`, details.note].filter(Boolean).join(' · ');
     case 'NOTIFICATION_PROVIDER_CHANGED':
       return [details.change, details.projectId && `project ${details.projectId}`].filter(Boolean).join(', ');
     default:

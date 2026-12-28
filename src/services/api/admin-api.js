@@ -39,11 +39,25 @@ export const fetchOrderLocations = (signal) => apiRequest('/orders/locations', {
 export const fetchOrder = (id, signal) =>
   apiRequest(`/orders/${encodeURIComponent(id)}`, { signal });
 
-export const changeOrderStatus = (id, status, note) =>
+/** `door`: what was found at the door with open-box items: { openBoxAccepted: true } or { openBoxReason }. */
+export const changeOrderStatus = (id, status, note, door = {}) =>
   apiRequest(`/orders/${encodeURIComponent(id)}/status`, {
     method: 'PATCH',
-    body: { status, note: note || undefined },
+    body: { status, note: note || undefined, ...door },
   });
+
+/** Sends the customer their delivery code, for an order without a rider. The answer never holds the code. */
+export const sendOrderDeliveryCode = (id) =>
+  apiRequest(`/orders/${encodeURIComponent(id)}/delivery-code`, { method: 'POST' });
+/** Checks the code the customer read out, for an order without a rider. */
+export const verifyOrderDeliveryCode = (id, code) =>
+  apiRequest(`/orders/${encodeURIComponent(id)}/delivery-code/verify`, { method: 'POST', body: { code } });
+/** Confirms the delivery with the customer by phone instead of the code: { spokeToCustomer, reason, note }. */
+export const confirmDeliveryByPhone = (id, body) =>
+  apiRequest(`/orders/${encodeURIComponent(id)}/delivery-assist`, { method: 'POST', body });
+/** Refused open-box goods, checked: { decision, items: [{ productId, backToStock, writeOff }], note }. */
+export const recordGoodsCheck = (id, body) =>
+  apiRequest(`/orders/${encodeURIComponent(id)}/goods-check`, { method: 'POST', body });
 
 /**
  * Records the rest of the order's total as cash received. `collectedByRiderId`: the rider who took it at the
