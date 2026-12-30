@@ -22,7 +22,7 @@ import { ReturnBadge } from './return-badge';
  */
 export function StartReturnDialog({ open, onClose }) {
   return (
-    <Modal open={open} onClose={onClose} wide title="Start a return or refund" description="Choose the delivered order it is for.">
+    <Modal open={open} onClose={onClose} wide title="Start a return, refund or replacement" description="Choose the delivered order it is for.">
       <OrderPicker onClose={onClose} />
     </Modal>
   );
@@ -30,7 +30,7 @@ export function StartReturnDialog({ open, onClose }) {
 
 function OrderPicker({ onClose }) {
   const [search, setSearch] = useState('');
-  const orders = useApiQuery(`return-orders:${search}`, () => fetchOrders({ status: 'DELIVERED', search: search || undefined, page: 1, limit: 8 }));
+  const orders = useApiQuery(`return-orders:${search}`, () => fetchOrders({ status: 'DELIVERED', kind: 'STANDARD', search: search || undefined, page: 1, limit: 8 }));
 
   return (
     <div className="space-y-3">
@@ -66,7 +66,7 @@ function OrderPicker({ onClose }) {
       </QueryView>
       <p className="flex items-start gap-1.5 text-xs text-muted">
         <Icon name="info" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-        A refund can only be approved once the order’s cash is recorded as collected. An order can have one open case at a time.
+        A refund or a replacement needs the order’s payment recorded first. An order can have one open case at a time.
       </p>
     </div>
   );

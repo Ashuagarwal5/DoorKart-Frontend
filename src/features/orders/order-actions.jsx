@@ -202,7 +202,9 @@ export function OrderActions({ order, onChanged, compact = false, quiet = false 
         confirmLabel={confirming ? orderAction(from, confirming).label : ''}
         onClose={() => setConfirming(null)}
         onConfirm={(note) => (confirming ? apply(confirming, note) : Promise.resolve())}>
-        {confirmation?.body}
+        {confirming === 'DELIVERED' && order.kind === 'REPLACEMENT' ? (
+          <p>This completes the replacement and takes the items out of stock. There is nothing to collect. Press it only when the customer has the goods: it cannot be undone.</p>
+        ) : confirmation?.body}
         {confirming === 'DELIVERED' ? <CodeNotice verification={order.handover?.verification} /> : null}
         {order.openBox && confirming === 'DELIVERED' ? (
           <CheckboxField label="The customer looked at the open-box items and accepts them" checked={openBoxAccepted} onChange={(event) => setOpenBoxAccepted(event.target.checked)} />
@@ -361,7 +363,8 @@ function ReopenDeliveryAction({ order, onChanged }) {
   // Did the goods come back to the shop? Asked every time: it decides whether return windows start again.
   const [goodsReturned, setGoodsReturned] = useState(null);
 
-  if (admin.role !== 'SUPER_ADMIN' || order.orderStatus !== 'DELIVERED') {
+  // The server never reopens the delivery of a replacement: it already completed the case.
+  if (admin.role !== 'SUPER_ADMIN' || order.orderStatus !== 'DELIVERED' || order.kind === 'REPLACEMENT') {
     return null;
   }
   if (order.paymentStatus !== 'PENDING') {

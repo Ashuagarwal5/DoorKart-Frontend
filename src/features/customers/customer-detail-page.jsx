@@ -14,7 +14,8 @@ import { Modal, ModalActions } from '@/components/ui/modal';
 import { Pagination } from '@/components/ui/pagination';
 import { Icon } from '@/components/ui/icons';
 import { EmptyState, QueryView, DetailSkeleton } from '@/components/ui/states';
-import { OrderStatusBadge, PaymentStatusBadge } from '@/components/ui/status-badge';
+import { OrderStatusBadge } from '@/components/ui/status-badge';
+import { OrderPaymentBadge, ReplacementBadge } from '@/features/returns/replacement-badge';
 import { ReturnBadge } from '@/features/returns/return-badge';
 import { RETURN_KIND_LABEL, RETURN_STATUS_LABEL, RETURN_STATUS_TONE } from '@/features/returns/return-labels';
 import { useToast } from '@/components/ui/toast';
@@ -50,11 +51,12 @@ const ORDER_COLUMNS = [
     cell: (order) => (
       <div className="space-y-1">
         <OrderStatusBadge status={order.orderStatus} label={order.cancelledBy ? CANCELLED_BY_LABEL[order.cancelledBy] : undefined} />
+        <ReplacementBadge order={order} />
         <ReturnBadge returns={order.returns} href={`/orders/${order.id}#returns`} />
       </div>
     ),
   },
-  { key: 'payment', header: 'Payment', cell: (order) => <PaymentStatusBadge status={order.paymentStatus} /> },
+  { key: 'payment', header: 'Payment', cell: (order) => <OrderPaymentBadge order={order} /> },
 ];
 
 const ACTION = 'inline-flex min-h-10 items-center gap-2 rounded-lg border border-line bg-surface px-3 text-sm font-medium hover:bg-primary-soft';
@@ -191,7 +193,7 @@ function ReturnsCard({ customer }) {
             <Badge tone={RETURN_STATUS_TONE[row.status]}>{RETURN_STATUS_LABEL[row.status]}</Badge>
             <span className="text-xs text-muted">{RETURN_KIND_LABEL[row.kind]} · {formatDate(row.createdAt)}</span>
             <span className="min-w-0 flex-1 truncate text-sm text-muted" title={row.reason}>{row.reason}</span>
-            <span className="whitespace-nowrap font-bold text-fg">{formatCurrency(row.approvedAmountPaise ?? row.requestedAmountPaise)}</span>
+            <span className="whitespace-nowrap font-bold text-fg">{row.kind === 'REPLACEMENT' ? 'No refund' : formatCurrency(row.approvedAmountPaise ?? row.requestedAmountPaise)}</span>
           </li>
         ))}
       </ul>
@@ -228,7 +230,7 @@ function OrderHistory({ customer }) {
       <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-[15px] font-bold text-fg">Order history</h2>
-          <p className="text-xs text-muted">{customer.orderCount} {customer.orderCount === 1 ? 'order' : 'orders'} in total</p>
+          <p className="text-xs text-muted">{customer.orderCount} {customer.orderCount === 1 ? 'order' : 'orders'} in total. Free replacements are listed too, but not counted.</p>
         </div>
         <div className="flex flex-wrap items-end gap-3">
           <Dropdown label="Status" className="w-44" value={status} options={statusOptions} onChange={(value) => { setStatus(value); setPage(1); }} />

@@ -8,7 +8,7 @@ import { Icon } from '@/components/ui/icons';
 import { DataTable } from '@/components/ui/data-table';
 import { PageHeader } from '@/components/ui/page-header';
 import { CardsSkeleton, EmptyState, QueryView, Skeleton, TableSkeleton } from '@/components/ui/states';
-import { OrderStatusBadge, PaymentStatusBadge } from '@/components/ui/status-badge';
+import { OrderStatusBadge } from '@/components/ui/status-badge';
 import { useAdmin } from '@/features/auth/auth-context';
 import { DashboardCard } from '@/features/dashboard/dashboard-card';
 import { DashboardInsights } from '@/features/dashboard/dashboard-insights';
@@ -17,6 +17,7 @@ import { KpiCard } from '@/features/dashboard/kpi-card';
 import { SalesChart } from '@/features/dashboard/sales-chart';
 import { StockMeter } from '@/features/inventory/stock-meter';
 import { statusLabel } from '@/features/orders/order-timeline';
+import { OrderPaymentBadge } from '@/features/returns/replacement-badge';
 import { useApiQuery } from '@/hooks/use-api-query';
 import { fetchDashboard } from '@/services/api/admin-api';
 import { cn } from '@/utils/cn';
@@ -38,7 +39,7 @@ const RECENT_COLUMNS = [
   { key: 'customer', header: 'Customer', cell: (order) => <span className="font-semibold text-fg">{order.customerName}</span> },
   { key: 'total', header: 'Total', align: 'right', cell: (order) => <span className="font-semibold text-fg">{formatCurrency(order.grandTotalPaise)}</span> },
   { key: 'status', header: 'Status', cell: (order) => <OrderStatusBadge status={order.orderStatus} label={statusLabel(order)} /> },
-  { key: 'payment', header: 'Payment', cell: (order) => <PaymentStatusBadge status={order.paymentStatus} /> },
+  { key: 'payment', header: 'Payment', cell: (order) => <OrderPaymentBadge order={order} /> },
   { key: 'placed', header: 'Placed', cell: (order) => formatDateTime(order.createdAt) },
   { key: 'actions', header: 'Actions', align: 'right', cell: order => <Link href={`/orders/${order.id}`}>View</Link> },
 ];
@@ -111,7 +112,8 @@ const plural = (count, one, many) => (count === 1 ? one : many);
 /** What needs doing right now, in the order a shop day goes. Items with nothing to do are left out. */
 function attentionItems(data) {
   const placed = data.ordersByStatus.PLACED;
-  const toPack = data.ordersByStatus.CONFIRMED;
+  // A replacement without stock, or whose faulty item is not checked yet, cannot be packed.
+  const toPack = data.ordersByStatus.CONFIRMED - (data.replacementsNotReady ?? 0);
   const toSend = data.ordersByStatus.PACKED;
   const out = data.outForDeliveryOrders;
   const unpaid = data.deliveredUnpaidOrders;
@@ -119,6 +121,8 @@ function attentionItems(data) {
   const returns = data.openReturns ?? 0;
   const pickups = data.returnPickupsDue ?? 0;
   const refused = data.goodsNeedChecking ?? 0;
+  const waitingStock = data.replacementsAwaitingStock ?? 0;
+  const stockReady = data.replacementsStockReady ?? 0;
 
   const items = [
     {
@@ -170,7 +174,7 @@ function attentionItems(data) {
       key: 'returns',
       icon: 'returns',
       count: returns,
-      label: plural(returns, 'Return or refund to handle', 'Returns and refunds to handle'),
+      label: plural(returns, 'Return, refund or replacement to handle', 'Returns, refunds and replacements to handle'),
       hint: data.refundsAwaitingPayoutPaise > 0 ? `${formatCurrency(data.refundsAwaitingPayoutPaise)} approved, still to hand back` : 'Review and decide',
       href: '/returns?status=REQUESTED',
       tone: 'warning',
@@ -182,6 +186,15 @@ function attentionItems(data) {
       label: plural(pickups, 'Return pickup due today', 'Return pickups due today'),
       hint: 'Collect the goods, or mark the pickup missed',
       href: '/returns?status=APPROVED&goods=PICKUP_SCHEDULED',
+      tone: 'warning',
+    },
+    {
+      key: 'replacements',
+      icon: 'inventory',
+      count: waitingStock,
+      label: plural(waitingStock, 'Replacement waiting for stock', 'Replacements waiting for stock'),
+      hint: stockReady > 0 ? `Stock has arrived for ${stockReady}: keep it aside` : 'Get the item in, or offer a refund',
+      href: '/returns?awaitingStock=true',
       tone: 'warning',
     },
     {

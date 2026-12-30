@@ -10,6 +10,7 @@ export function OrderBill({ order }) {
   const { shop } = order;
   const isCancelled = order.orderStatus === 'CANCELLED';
   const isPaid = order.paymentStatus === 'COLLECTED';
+  const isReplacement = order.kind === 'REPLACEMENT';
 
   return (
     <article className="hidden text-[12px] leading-snug text-black print:block">
@@ -21,8 +22,9 @@ export function OrderBill({ order }) {
           {shop?.email ? <p>{shop.email}</p> : null}
         </div>
         <div className="text-right">
-          <p className="text-lg font-bold uppercase">{isCancelled ? 'Cancelled order' : 'Bill'}</p>
+          <p className="text-lg font-bold uppercase">{isCancelled ? 'Cancelled order' : isReplacement ? 'Replacement' : 'Bill'}</p>
           <p className="font-semibold">{order.orderNumber}</p>
+          {isReplacement ? <p>For order {order.replacement.originalOrder.orderNumber}</p> : null}
           <p>{formatDateTime(order.createdAt)}</p>
         </div>
       </header>
@@ -94,7 +96,7 @@ export function OrderBill({ order }) {
 
         {isCancelled ? null : (
           <p className="mt-4 text-sm font-bold">
-            {isPaid ? 'Paid in cash' : `Cash on Delivery: collect ${formatCurrency(order.grandTotalPaise)}`}
+            {isReplacement ? `Replacement for order ${order.replacement.originalOrder.orderNumber}: nothing to pay` : isPaid ? 'Paid in cash' : `Cash on Delivery: collect ${formatCurrency(order.grandTotalPaise)}`}
           </p>
         )}
 

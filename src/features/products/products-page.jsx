@@ -16,6 +16,7 @@ import { useToast } from '@/components/ui/toast';
 import { useApiQuery } from '@/hooks/use-api-query';
 import { useUrlParams } from '@/hooks/use-url-params';
 import { orderCategories } from '@/features/categories/category-tree';
+import { CategoryReplacementDialog } from '@/features/products/category-replacement-dialog';
 import { ProductTable } from '@/features/products/product-table';
 import { ProductViewDialog } from '@/features/products/product-view-dialog';
 import { fetchCategories, fetchProductBrands, fetchProducts, updateProduct } from '@/services/api/admin-api';
@@ -112,6 +113,7 @@ export function   ProductsPage() {
   const [searchResetKey, setSearchResetKey] = useState(0);
   const [deactivating, setDeactivating] = useState(null);
   const [viewing, setViewing] = useState(null);
+  const [settingReplacement, setSettingReplacement] = useState(false);
   const [busyIds, setBusyIds] = useState(() => new Set());
   const [density, setDensity] = useState('comfortable');
   const [priceResetKey, setPriceResetKey] = useState(0);
@@ -206,9 +208,14 @@ export function   ProductsPage() {
         title="Products"
         description="Everything the shop sells. Inactive products are hidden from customers."
         actions={
-          <Link href="/products/new" className={buttonClass({ variant: 'primary' })}>
-            <Icon name="plus" className="h-4 w-4" />Add product
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => setSettingReplacement(true)} className="gap-2">
+              <Icon name="refresh" className="h-4 w-4" />Replacement by category
+            </Button>
+            <Link href="/products/new" className={buttonClass({ variant: 'primary' })}>
+              <Icon name="plus" className="h-4 w-4" />Add product
+            </Link>
+          </div>
         }
       />
 
@@ -326,6 +333,8 @@ export function   ProductsPage() {
           </>
         )}
       </QueryView>
+
+      <CategoryReplacementDialog open={settingReplacement} onClose={() => setSettingReplacement(false)} categories={categoryOptions.slice(1)} onSaved={query.reload} />
 
       <ProductViewDialog product={viewing} onClose={() => setViewing(null)} />
 

@@ -16,6 +16,7 @@ import { getErrorMessage } from '@/services/api/api-error';
 import { cn } from '@/utils/cn';
 import { formatCurrency, paiseToRupeeInput } from '@/utils/money';
 import { ComboEditor } from './combo-editor';
+import { DayChoice } from './day-choice';
 import { SaleBlock } from './sale-block';
 import { FormSection, ListToolbar, MoneyField, PercentInput, Switch, ToggleCard, UnitField } from './product-form-parts';
 import { GST_RATES, MAX_MIN_ORDER_QUANTITY, MAX_UNITS, NAME_LIMIT, suggestSku } from './product-form-model';
@@ -26,9 +27,6 @@ const DELIVERY_MODES = [
   { value: 'FREE', label: 'Free delivery', help: 'Adds no delivery charge. An order of only free items delivers free.' },
   { value: 'CUSTOM', label: 'Custom charge', help: 'For bulky or special items: its own charge, which stays even above the free-delivery amount.' },
 ];
-const RETURN_DAY_CHOICES = [2, 3, 5, 7, 10, 15, 30];
-const chipClass = 'rounded-full border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg transition-colors hover:border-primary hover:text-primary disabled:cursor-not-allowed disabled:opacity-50';
-const chipActiveClass = 'border-primary bg-primary-soft text-primary';
 
 /** "50.1% OFF (₹250 Savings)": the discount, with one decimal as on the price tag. */
 function DiscountChip({ pricing }) {
@@ -443,19 +441,7 @@ export function PricingStep({ values, set, errors, mode, product, pricing, disab
         description="Whether customers can ask to return it from the DoorKart app, and for how long."
         aside={<Switch checked={values.isReturnable} onChange={(event) => set('isReturnable', event.target.checked)} disabled={disabled} label={values.isReturnable ? 'Returnable' : 'Not returnable'} />}>
         {values.isReturnable ? (
-          <div>
-            <p className="text-xs font-medium text-fg">Return within</p>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <button type="button" disabled={disabled} onClick={() => set('returnWindowDays', '')} aria-pressed={values.returnWindowDays === ''} className={cn(chipClass, values.returnWindowDays === '' && chipActiveClass)}>Shop default</button>
-              {RETURN_DAY_CHOICES.map((days) => (
-                <button key={days} type="button" disabled={disabled} onClick={() => set('returnWindowDays', String(days))} aria-pressed={values.returnWindowDays === String(days)} className={cn(chipClass, values.returnWindowDays === String(days) && chipActiveClass)}>
-                  {days} days
-                </button>
-              ))}
-              <input type="number" min={1} max={60} step={1} aria-label="Return days (custom)" placeholder="Other" value={RETURN_DAY_CHOICES.includes(Number(values.returnWindowDays)) ? '' : values.returnWindowDays} disabled={disabled} onChange={(event) => set('returnWindowDays', event.target.value)} aria-invalid={errors.returnWindowDays ? true : undefined} className={cn(controlClass(errors.returnWindowDays), 'h-9 w-24 text-sm')} />
-            </div>
-            {errors.returnWindowDays ? <p role="alert" className="mt-1 text-xs font-medium text-danger">{errors.returnWindowDays}</p> : null}
-          </div>
+          <DayChoice label="Return within" name="Return days" value={values.returnWindowDays} onChange={(days) => set('returnWindowDays', days)} disabled={disabled} error={errors.returnWindowDays} />
         ) : null}
         <p className="mt-3 text-xs text-muted">
           {values.isReturnable
@@ -464,6 +450,23 @@ export function PricingStep({ values, set, errors, mode, product, pricing, disab
           Orders keep the terms they were placed with, so changing them never affects past purchases.
         </p>
         {errors.isReturnable ? <p role="alert" className="mt-1 text-xs font-medium text-danger">{errors.isReturnable}</p> : null}
+      </FormSection>
+
+      <FormSection
+        icon="refresh"
+        title="Replacement"
+        description="Whether you promise to replace it free of charge when it is faulty."
+        aside={<Switch checked={values.isReplaceable} onChange={(event) => set('isReplaceable', event.target.checked)} disabled={disabled} label={values.isReplaceable ? 'Replaceable' : 'No replacement'} />}>
+        {values.isReplaceable ? (
+          <DayChoice label="Ask for a replacement within" name="Replacement days" value={values.replacementWindowDays} onChange={(days) => set('replacementWindowDays', days)} disabled={disabled} error={errors.replacementWindowDays} />
+        ) : null}
+        <p className="mt-3 text-xs text-muted">
+          {values.isReplaceable
+            ? values.replacementWindowDays === '' ? 'Uses the replacement days set in Settings.' : `Within ${values.replacementWindowDays} days of delivery.`
+            : 'You can still replace a faulty one yourself from the order page.'}{' '}
+          Only for damaged, broken or wrong items; the customer can always ask for a refund instead. Orders keep the terms they were placed with.
+        </p>
+        {errors.isReplaceable ? <p role="alert" className="mt-1 text-xs font-medium text-danger">{errors.isReplaceable}</p> : null}
       </FormSection>
 
       <FormSection

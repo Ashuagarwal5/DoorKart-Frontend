@@ -80,6 +80,30 @@ export const TEMPLATE_SUGGESTIONS = {
     title: 'Return completed',
     body: 'Return {return_id} for order {order_number} is complete. Thank you for your patience.',
   },
+  REPLACEMENT_APPROVED: {
+    title: 'Replacement {return_id} approved',
+    body: 'We will replace {return_items} from order {order_number}. We will let you know when it is on the way.',
+  },
+  REPLACEMENT_WAITING_FOR_STOCK: {
+    title: 'Your replacement is waiting for stock',
+    body: 'We will replace {return_items} from order {order_number} as soon as it is back in stock.',
+  },
+  REPLACEMENT_ON_THE_WAY: {
+    title: 'Your replacement is on the way',
+    body: 'The replacement for {return_items} from order {order_number} is on its way. There is nothing to pay.',
+  },
+  REPLACEMENT_REFUND_OFFERED: {
+    title: 'We can refund you {refund_amount} instead',
+    body: 'We can refund {refund_amount} for {return_items} instead of the replacement. Tell us what you prefer: {support_phone}.',
+  },
+  REPLACEMENT_COMPLETED: {
+    title: 'Your replacement is delivered',
+    body: 'We have replaced {return_items} from order {order_number}. Thank you for your patience.',
+  },
+  REPLACEMENT_REJECTED: {
+    title: 'About your replacement request',
+    body: 'We could not replace {return_items} from order {order_number}. {return_rejection_reason} Call {support_phone} if you need help.',
+  },
   ACCOUNT_REGISTERED: {
     title: 'Welcome to {store_name}',
     body: 'Hi {username}, your account is ready. Order from your phone and we will deliver to your door.',

@@ -38,7 +38,7 @@ export function goodsCheckInput(goods, damaged, decision) {
       return { problem: `${item.name}: enter how many are damaged, from 0 to ${item.quantity}.` };
     }
     if (decision === 'KEEP' && writeOff > item.spareQuantity) {
-      return { problem: `${item.name}: only ${item.spareQuantity} other in stock to replace ${writeOff} damaged. Add stock first, or cancel the order.` };
+      return { problem: `${item.name}: only ${item.spareQuantity} other in stock to replace ${writeOff} damaged. Add stock first, or choose the other option.` };
     }
     items.push({ productId: item.productId, backToStock: item.quantity - writeOff, writeOff });
   }

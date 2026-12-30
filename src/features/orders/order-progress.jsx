@@ -74,7 +74,7 @@ export function OrderProgress({ status, history = [] }) {
       </ol>
       {isFailed ? (
         <p role="status" className="mt-4 rounded-lg bg-danger-soft px-4 py-3 text-sm text-danger">
-          The delivery failed. Send it out again, or cancel the order.
+          The delivery failed.
         </p>
       ) : null}
     </div>

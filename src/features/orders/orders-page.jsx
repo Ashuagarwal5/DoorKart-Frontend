@@ -13,7 +13,7 @@ import { DatePicker } from '@/components/ui/date-picker';
 import { Dropdown } from '@/components/ui/dropdown';
 import { Tooltip } from '@/components/ui/tooltip';
 import { EmptyState, QueryView, TableSkeleton } from '@/components/ui/states';
-import { OrderStatusBadge, PaymentStatusBadge } from '@/components/ui/status-badge';
+import { OrderStatusBadge } from '@/components/ui/status-badge';
 import { ORDER_STATUSES, ORDER_STATUS_LABEL, PAYMENT_STATUSES, PAYMENT_STATUS_LABEL } from '@/constants/status';
 import { useApiQuery } from '@/hooks/use-api-query';
 import { useUrlParams } from '@/hooks/use-url-params';
@@ -24,6 +24,7 @@ import { BulkRiderBar, OrderSelectBox, RIDER_ASSIGNABLE, RiderFilter } from '@/f
 import { fetchRiders } from '@/services/api/riders-api';
 import { cn } from '@/utils/cn';
 import { formatDateTime } from '@/utils/date';
+import { isReplacement, OrderPaymentBadge, ReplacementBadge } from '@/features/returns/replacement-badge';
 import { ReturnBadge } from '@/features/returns/return-badge';
 import { formatCurrency } from '@/utils/money';
 
@@ -33,6 +34,7 @@ const PAYMENT_FILTERS = PAYMENT_STATUSES.filter((status) => status !== 'REFUNDED
 const CLOSED_BY = { rejected: 'Rejected', customer: 'Cancelled by customer', shop: 'Cancelled by admin', expired: 'Cancelled automatically' };
 /** Orders that have a return or refund case, by where the case stands. */
 const RETURN_FILTERS = { any: 'Any return or refund', REQUESTED: 'Return needs review', APPROVED: 'Return in progress', COMPLETED: 'Return completed', REJECTED: 'Return rejected', WITHDRAWN: 'Return withdrawn by customer' };
+const KIND_FILTERS = { STANDARD: 'Customer orders', REPLACEMENT: 'Replacements' };
 const ADDRESS_FILTERS = [
   { key: 'area', label: 'Area', list: 'areas', any: 'Any area' },
   { key: 'city', label: 'City', list: 'cities', any: 'Any city' },
@@ -96,9 +98,12 @@ const columnsFor = (onChanged, selection) => [
             {order.orderNumber}
           </Link>
           <p className="mt-0.5 whitespace-nowrap text-xs font-normal text-muted">{formatDateTime(order.createdAt)}</p>
+          {order.replacementFor ? (
+            <p className="mt-0.5 whitespace-nowrap text-[11px] text-muted">For <Link href={`/orders/${order.replacementFor.id}#returns`} className="font-semibold text-primary hover:underline">{order.replacementFor.orderNumber}</Link></p>
+          ) : null}
           {OPEN_STATUSES.includes(order.orderStatus) ? (
             <p className={cn('mt-0.5 whitespace-nowrap text-[11px] font-semibold', order.orderStatus === 'PLACED' && Date.now() - new Date(order.createdAt).getTime() > 30 * 60000 ? 'text-danger' : 'text-muted')}>
-              {order.orderStatus === 'PLACED' ? 'Waiting ' : 'Placed '}{timeAgo(order.createdAt)}
+              {order.orderStatus === 'PLACED' ? 'Waiting ' : isReplacement(order) ? 'Created ' : 'Placed '}{timeAgo(order.createdAt)}
             </p>
           ) : null}
           {order.rider ? (
@@ -140,8 +145,8 @@ const columnsFor = (onChanged, selection) => [
   },
   { key: 'items', header: 'Items', align: 'right', className: 'hidden 2xl:table-cell', cell: (order) => <span className="whitespace-nowrap">{order.itemCount} {order.itemCount === 1 ? 'item' : 'items'}</span> },
   { key: 'total', header: 'Grand total', align: 'right', cell: (order) => <span className="whitespace-nowrap text-[15px] font-bold text-fg">{formatCurrency(order.grandTotalPaise)}</span> },
-  { key: 'status', header: 'Status', className: '2xl:pl-6', cell: (order) => (<div><OrderStatusBadge status={order.orderStatus} label={statusLabel(order)} />{currentEntry(order) ? <p className="mt-1 whitespace-nowrap text-xs text-muted">{formatDateTime(currentEntry(order).createdAt)}</p> : null}{order.returns?.state ? <div className="mt-1"><ReturnBadge returns={order.returns} href={`/orders/${order.id}#returns`} /></div> : null}{order.locationCheck === 'PENDING' && order.orderStatus !== 'CANCELLED' ? <p className="mt-1 inline-flex rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-medium text-warning">Address check needed</p> : null}{order.goodsNeedChecking ? <p className="mt-1 inline-flex rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-medium text-warning">Goods need checking</p> : null}<div className="mt-1 hidden md:block 2xl:hidden"><PaymentStatusBadge status={order.paymentStatus} /></div></div>) },
-  { key: 'payment', header: 'Payment', className: 'hidden 2xl:table-cell', cell: (order) => <PaymentStatusBadge status={order.paymentStatus} /> },
+  { key: 'status', header: 'Status', className: '2xl:pl-6', cell: (order) => (<div><OrderStatusBadge status={order.orderStatus} label={statusLabel(order)} />{currentEntry(order) ? <p className="mt-1 whitespace-nowrap text-xs text-muted">{formatDateTime(currentEntry(order).createdAt)}</p> : null}{isReplacement(order) ? <div className="mt-1"><ReplacementBadge order={order} /></div> : null}{order.returns?.state ? <div className="mt-1"><ReturnBadge returns={order.returns} href={`/orders/${order.id}#returns`} /></div> : null}{order.locationCheck === 'PENDING' && order.orderStatus !== 'CANCELLED' ? <p className="mt-1 inline-flex rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-medium text-warning">Address check needed</p> : null}{order.goodsNeedChecking ? <p className="mt-1 inline-flex rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-medium text-warning">Goods need checking</p> : null}<div className="mt-1 hidden md:block 2xl:hidden"><OrderPaymentBadge order={order} /></div></div>) },
+  { key: 'payment', header: 'Payment', className: 'hidden 2xl:table-cell', cell: (order) => <OrderPaymentBadge order={order} /> },
   {
     key: 'actions',
     header: 'Actions',
@@ -184,6 +189,7 @@ export function OrdersPage() {
     closedBy: oneOf(url.get('closedBy'), Object.keys(CLOSED_BY)),
     returnStatus: oneOf(url.get('returnStatus'), Object.keys(RETURN_FILTERS)),
     goodsNeedChecking: oneOf(url.get('goodsNeedChecking'), ['true']),
+    kind: oneOf(url.get('kind'), Object.keys(KIND_FILTERS)),
     area: url.get('area') || undefined,
     city: url.get('city') || undefined,
     pincode: url.get('pincode') || undefined,
@@ -204,7 +210,7 @@ export function OrdersPage() {
   const locations = useApiQuery('order-locations', fetchOrderLocations);
   const queryKey = `orders:${JSON.stringify(filters)}`;
   const query = useApiQuery(queryKey, () => fetchOrders(filters));
-  const hasFilters = Boolean(filters.returnStatus || filters.goodsNeedChecking || filters.closedBy || filters.area || filters.city || filters.pincode || filters.status || filters.paymentStatus || filters.search || filters.from || filters.to || filters.riderId);
+  const hasFilters = Boolean(filters.returnStatus || filters.kind || filters.goodsNeedChecking || filters.closedBy || filters.area || filters.city || filters.pincode || filters.status || filters.paymentStatus || filters.search || filters.from || filters.to || filters.riderId);
   // Ticked orders belong to the list they were ticked in: another filter or page starts with none.
   const [picked, setPicked] = useState({ key: '', ids: [] });
   const pickedIds = picked.key === queryKey ? picked.ids : [];
@@ -218,6 +224,7 @@ export function OrdersPage() {
     filters.search && { label: `Search: ${filters.search}`, clear: () => { setSearchResetKey((key) => key + 1); url.set({ search: '' }); } },
     (filters.status || filters.closedBy) && { label: filters.closedBy ? CLOSED_BY[filters.closedBy] : ORDER_STATUS_LABEL[filters.status], clear: () => url.set({ status: '', closedBy: '' }) },
     filters.returnStatus && { label: `Returns: ${RETURN_FILTERS[filters.returnStatus]}`, clear: () => url.set({ returnStatus: '' }) },
+    filters.kind && { label: KIND_FILTERS[filters.kind], clear: () => url.set({ kind: '' }) },
     filters.goodsNeedChecking && { label: 'Goods need checking', clear: () => url.set({ goodsNeedChecking: '' }) },
     filters.paymentStatus && { label: `Payment: ${PAYMENT_STATUS_LABEL[filters.paymentStatus]}`, clear: () => url.set({ paymentStatus: '' }) },
     (filters.from || filters.to) && { label: filters.from === filters.to ? `Placed ${filters.from}` : `Placed ${filters.from ?? '…'} to ${filters.to ?? '…'}`, clear: () => url.set({ from: '', to: '' }) },
@@ -285,6 +292,8 @@ export function OrdersPage() {
           <RiderFilter value={filters.riderId} riders={riderList} onChange={(value) => url.set({ rider: value })} />
           <Dropdown label="Returns & refunds" className="w-full sm:w-52" value={filters.returnStatus ?? ''} onChange={(value) => url.set({ returnStatus: value })}
             options={[{ value: '', label: 'No filter' }, ...Object.entries(RETURN_FILTERS).map(([value, label]) => ({ value, label }))]} />
+          <Dropdown label="Type" className="w-full sm:w-44" value={filters.kind ?? ''} onChange={(value) => url.set({ kind: value })}
+            options={[{ value: '', label: 'All orders' }, ...Object.entries(KIND_FILTERS).map(([value, label]) => ({ value, label }))]} />
           {ADDRESS_FILTERS.map(({ key, label, list, any }) => {
             const found = locations.data?.[list] ?? [];
             // A value from a saved link stays visible even if no order has it any more.
@@ -326,7 +335,7 @@ export function OrdersPage() {
               variant="ghost"
               onClick={() => {
                 setSearchResetKey((key) => key + 1);
-                url.set({ status: '', closedBy: '', returnStatus: '', goodsNeedChecking: '', paymentStatus: '', search: '', area: '', city: '', pincode: '', from: '', to: '', rider: '' });
+                url.set({ status: '', closedBy: '', returnStatus: '', kind: '', goodsNeedChecking: '', paymentStatus: '', search: '', area: '', city: '', pincode: '', from: '', to: '', rider: '' });
               }}>
               Clear all
             </Button>

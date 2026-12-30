@@ -184,7 +184,7 @@ export function OrderGoodsCheck({ order, onChanged }) {
           <p className="text-fg">
             The customer refused these goods at the door ({(OPEN_BOX_REASON_LABEL[order.handover.openBoxReason] ?? 'no reason').toLowerCase()}). When they are back at the shop, check them and say what happens to the order.
           </p>
-          <p className="text-xs text-muted">Until then the order cannot go out again or be cancelled, and its stock stays held.</p>
+          <p className="text-xs text-muted">Until then the order cannot go out again{order.kind === 'REPLACEMENT' ? '' : ' or be cancelled'}, and its stock stays held.</p>
         </div>
       </div>
       <Button variant="primary" onClick={() => setIsOpen(true)} className="mt-3 w-full gap-2"><Icon name="check" className="h-4 w-4" /> Check the goods</Button>
@@ -199,6 +199,12 @@ const DECISIONS = [
   { value: 'KEEP', label: 'Keep the order', help: 'You will send it out again. Damaged items are replaced from your stock.' },
   { value: 'CANCEL', label: 'Cancel the order', help: 'Good items go back on sale. This cannot be undone.' },
 ];
+/** A replacement is never cancelled here: what else could happen to it is decided on the original order. */
+const REPLACEMENT_DECISIONS = [
+  { value: 'KEEP', label: 'Send it out again', help: 'Damaged items are replaced from your stock.' },
+  { value: 'WAIT_FOR_STOCK', label: 'Wait for new stock', help: 'Good items go back on sale. The customer is told that the replacement waits for stock.' },
+];
+const DONE = { KEEP: 'Goods checked. The order can go out again.', CANCEL: 'Goods checked and the order cancelled.', WAIT_FOR_STOCK: 'Goods checked. The replacement waits for stock.' };
 
 function GoodsCheckForm({ order, onClose, onChanged }) {
   const toast = useToast();
@@ -212,7 +218,7 @@ function GoodsCheckForm({ order, onClose, onChanged }) {
 
   const submit = async (event) => {
     event.preventDefault();
-    if (decision === '') return setError('Choose whether to keep or cancel the order.');
+    if (decision === '') return setError('Choose what happens to the order.');
     const { items, problem } = goodsCheckInput(goods, damaged, decision);
     if (problem) return setError(problem);
     if (note.trim().length < 5) return setError('Say what you found (at least 5 characters).');
@@ -220,7 +226,7 @@ function GoodsCheckForm({ order, onClose, onChanged }) {
     setError(null);
     try {
       await recordGoodsCheck(order.id, { decision, items, note: note.trim() });
-      toast.success(decision === 'KEEP' ? 'Goods checked. The order can go out again.' : 'Goods checked and the order cancelled.');
+      toast.success(DONE[decision]);
       onClose();
       onChanged();
     } catch (failure) {
@@ -247,7 +253,7 @@ function GoodsCheckForm({ order, onClose, onChanged }) {
       <p className="text-xs text-muted">Damaged items are written off and leave your stock. Leave a box empty when all of them are fine.</p>
       <fieldset className="space-y-2">
         <legend className="text-sm font-semibold text-fg">What happens to the order?</legend>
-        {DECISIONS.map((choice) => (
+        {(order.kind === 'REPLACEMENT' ? REPLACEMENT_DECISIONS : DECISIONS).map((choice) => (
           <label key={choice.value} className="flex cursor-pointer items-start gap-2 rounded-lg border border-line p-2.5 text-sm hover:border-primary">
             <input type="radio" name="goods-decision" className="mt-0.5" checked={decision === choice.value} disabled={busy} onChange={() => setDecision(choice.value)} />
             <span>

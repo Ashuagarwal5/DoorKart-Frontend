@@ -31,6 +31,8 @@ const ACTIONS = {
   LOCATION_CHECKED: { label: 'Order address checked by phone', tone: 'info' },
   DELIVERY_VERIFICATION_ASSISTED: { label: 'Delivery confirmed by phone', tone: 'warning' },
   GOODS_CHECKED: { label: 'Refused goods checked', tone: 'info' },
+  REPLACEMENT_LIMIT_OVERRIDDEN: { label: 'Extra replacement approved', tone: 'warning' },
+  REPLACEMENT_SWAP_UNDONE: { label: 'Replacement delivery undone', tone: 'warning' },
 };
 
 const PERMISSION = { canCheckLocations: 'check order addresses', canVerifyDeliveries: 'confirm deliveries by phone' };
@@ -63,7 +65,9 @@ function describe(event) {
     case 'DELIVERY_VERIFICATION_ASSISTED':
       return [ASSIST_REASON_LABEL[details.reason] ?? details.reason, details.note].filter(Boolean).join(' · ');
     case 'GOODS_CHECKED':
-      return [details.decision === 'CANCEL' ? 'Order cancelled' : 'Order kept', details.writtenOffUnits > 0 && `${details.writtenOffUnits} written off`, details.note].filter(Boolean).join(' · ');
+      return [{ CANCEL: 'Order cancelled', WAIT_FOR_STOCK: 'Waiting for stock' }[details.decision] ?? 'Order kept', details.writtenOffUnits > 0 && `${details.writtenOffUnits} written off`, details.note].filter(Boolean).join(' · ');
+    case 'REPLACEMENT_LIMIT_OVERRIDDEN':
+      return `Replacement number ${details.replacementNumber} of the same item`;
     case 'NOTIFICATION_PROVIDER_CHANGED':
       return [details.change, details.projectId && `project ${details.projectId}`].filter(Boolean).join(', ');
     default:

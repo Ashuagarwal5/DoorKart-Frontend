@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -14,7 +15,7 @@ import { useToast } from '@/components/ui/toast';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useApiQuery } from '@/hooks/use-api-query';
 import { ApiError } from '@/services/api/api-error';
-import { createReturn, fetchOrderReturns, returnAction } from '@/services/api/returns-api';
+import { createReturn, fetchOrderReturns, fetchRefundQuote, returnAction } from '@/services/api/returns-api';
 import { fetchRiders } from '@/services/api/riders-api';
 import { Dropdown } from '@/components/ui/dropdown';
 import { landmarkText } from '@/utils/address';
@@ -24,6 +25,8 @@ import { formatCurrency, paiseToRupeeInput, parseRupeesToPaise } from '@/utils/m
 import { randomId } from '@/utils/random-id';
 import { parseLocalInput, toLocalInput } from '@/utils/sale';
 
+import { FAULT_REASON_LABEL, replacementOptions } from './replacement-model';
+import { ApproveReplacementFields, RefundInsteadFields, ReplacementFacts } from './replacement-steps';
 import { CUSTOMER_REASON_LABEL, REQUESTED_BY_LABEL, RETURN_KIND_LABEL, RETURN_STATUS_TONE, refundOwed, shopDay, shopDayOf } from './return-labels';
 import { useReturnMutation } from './use-return-mutation';
 
@@ -31,7 +34,8 @@ import { useReturnMutation } from './use-return-mutation';
 const KIND_INFO = {
   RETURN_REFUND: { icon: 'returns', text: 'Goods come back and cash is handed back.' },
   REFUND_ONLY: { icon: 'rupee', text: 'Cash back only; nothing is returned.' },
-  RETURN_ONLY: { icon: 'products', text: 'Goods come back with no refund, e.g. an exchange.' },
+  RETURN_ONLY: { icon: 'products', text: 'Goods come back with no refund.' },
+  REPLACEMENT: { icon: 'refresh', text: 'Something is wrong with it: they get a good one, free.' },
 };
 const STATUS_TEXT = { REQUESTED: 'Needs review', APPROVED: 'In progress', REJECTED: 'Rejected', COMPLETED: 'Completed', WITHDRAWN: 'Withdrawn by the customer' };
 const EVENT_TEXT = {
@@ -45,11 +49,18 @@ const EVENT_TEXT = {
   RECEIVE: 'Goods received and inspected',
   RESTOCK: 'Sellable units restocked',
   PAY_REFUND: 'Cash refund handed back',
+  RESERVE_STOCK: 'Stock kept aside for the replacement',
+  WAIT_FOR_STOCK: 'Replacement waits for stock',
+  OFFER_REFUND: 'Refund offered instead',
+  CONVERT_TO_REFUND: 'Changed to a refund, agreed by the customer',
+  CLOSE_WITHOUT_REPLACEMENT: 'Closed without a replacement',
+  REPLACEMENT_DELIVERED: 'Replacement delivered',
   COMPLETE: 'Case closed',
 };
 const QUICK_REASONS = ['Damaged on arrival', 'Wrong item delivered', 'Not as described', 'Customer changed mind', 'Missing parts'];
 /** Ready-made reasons the customer may be told when a case is rejected. */
 const CUSTOMER_REJECT_REASONS = ['The item has been used.', 'Parts or packaging are missing.', 'The damage is not covered by our returns policy.', 'This item cannot be returned.'];
+const NOT_REPLACED_REASONS = ['We tested it and it works.', 'The damage happened after delivery.', 'Parts or packaging are missing.'];
 const MISSED_REASONS = ['Customer not at home', 'Phone not answered', 'Customer asked for another day', 'Could not find the address', 'Customer refused to hand it over'];
 const NO_ONE = '';
 const OTHER_PERSON = 'other';
@@ -62,7 +73,7 @@ export function OrderReturnsPanel({ orderId, orderUpdatedAt }) {
   const query = useApiQuery(`returns:${orderId}:${orderUpdatedAt}`, () => fetchOrderReturns(orderId));
   return (
     <Card
-      title="Returns & refunds"
+      title="Returns, refunds & replacements"
       className="print:hidden"
       action={
         <Tooltip label="Refresh cases">
@@ -83,7 +94,7 @@ function ReturnsBody({ data, reload }) {
   if (!delivered && data.cases.length === 0) {
     return (
       <p className="flex items-center gap-2 text-sm text-muted">
-        <Icon name="info" className="h-4 w-4" /> A return or refund can be recorded once the order is delivered.
+        <Icon name="info" className="h-4 w-4" /> A return, refund or replacement can be recorded once the order is delivered.
       </p>
     );
   }
@@ -149,7 +160,7 @@ function caseSteps(row) {
   ];
   const noRefund = row.status === 'COMPLETED' && (row.approvedAmountPaise ?? 0) === 0;
   const refund =
-    row.kind === 'RETURN_ONLY'
+    row.kind === 'RETURN_ONLY' || row.kind === 'REPLACEMENT'
       ? null
       : { label: noRefund ? 'No refund due' : 'Refunded', at: row.refundPaidAt ?? (noRefund ? row.completedAt : null), done: Boolean(row.refundPaidAt) || noRefund };
   if (row.kind === 'REFUND_ONLY') return [...steps, refund];
@@ -157,6 +168,7 @@ function caseSteps(row) {
   const planned = row.goodsStage === 'PICKUP_SCHEDULED' ? `Planned ${formatDate(row.pickupScheduledFor)}` : null;
   const pickup = { label: broughtIn ? 'Brought to shop' : 'Picked up', at: row.pickedUpAt ?? (broughtIn ? row.receivedAt : null), done: Boolean(row.pickedUpAt || row.receivedAt), sub: planned };
   const inspected = { label: 'Inspected', at: row.receivedAt, done: Boolean(row.receivedAt) };
+  if (row.kind === 'REPLACEMENT') return [...steps, pickup, inspected, { label: 'Replaced', at: row.replacement.replacedAt, done: Boolean(row.replacement.replacedAt) }];
   if (!refund) return [...steps, pickup, inspected];
   return row.refundTiming === 'AT_PICKUP' ? [...steps, pickup, refund, inspected] : [...steps, pickup, inspected, refund];
 }
@@ -256,8 +268,8 @@ function ReturnCaseCard({ row, reload }) {
           <p className="text-[11px] text-muted" title={`Case ${row.id}`}>{caseRef(row.id)} · opened {formatDateTime(row.createdAt)}</p>
         </div>
         <div className="flex basis-full gap-4 pl-11 sm:basis-auto sm:pl-0 sm:text-right">
-          <Amount label="Requested" value={row.requestedAmountPaise} />
-          {row.approvedAmountPaise !== null ? <Amount label={amountLabel} value={row.approvedAmountPaise} strong /> : null}
+          {row.requestedAmountPaise > 0 ? <Amount label="Requested" value={row.requestedAmountPaise} /> : null}
+          {row.approvedAmountPaise !== null && row.kind !== 'REPLACEMENT' ? <Amount label={amountLabel} value={row.approvedAmountPaise} strong /> : null}
         </div>
       </header>
 
@@ -265,6 +277,8 @@ function ReturnCaseCard({ row, reload }) {
         <CaseProgress row={row} />
 
         <CaseReason row={row} />
+
+        {row.replacement ? <ReplacementFacts row={row} /> : null}
 
         <CaseFacts row={row} />
 
@@ -275,7 +289,7 @@ function ReturnCaseCard({ row, reload }) {
         ) : null}
 
         {/* Any recorded step changes one of these, so the form starts afresh on the next step (a reschedule included). */}
-        {open ? <CaseActions key={[row.status, row.goodsStage, row.refundPaidAt, row.pickupScheduledFor, row.pickupSlot, row.pickupAssigneeName, row.pickupAttempts].join('|')} row={row} reload={reload} /> : null}
+        {open ? <CaseActions key={[row.status, row.goodsStage, row.refundPaidAt, row.pickupScheduledFor, row.pickupSlot, row.pickupAssigneeName, row.pickupAttempts, row.kind, row.replacement?.refundOfferedAt, row.replacement?.order?.orderStatus, row.replacement?.order?.awaitingStock].join('|')} row={row} reload={reload} /> : null}
 
         <details className="group text-sm">
           <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs font-semibold text-primary">
@@ -349,7 +363,7 @@ function ReturnItemRow({ row, item, reload }) {
   return (
     <div className="border-b border-line px-3 py-2.5 text-sm last:border-b-0">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="font-medium text-fg">{item.orderItem.productName} <span className="text-muted">× {item.quantity}</span></p>
+        <p className="font-medium text-fg">{item.orderItem.productName} <span className="text-muted">× {item.quantity}</span>{item.orderItem.replacementGeneration > 0 ? <span className="text-xs font-normal text-muted"> · the replacement from {item.orderItem.order.orderNumber}</span> : null}</p>
         <div className="flex flex-wrap gap-1.5">
           <Badge tone={!received ? 'neutral' : item.receivedQuantity < item.quantity ? 'warning' : 'success'}>
             {!received ? 'Not received yet' : item.receivedQuantity < item.quantity ? `Received ${item.receivedQuantity} of ${item.quantity}` : `Received ${item.receivedQuantity}`}
@@ -380,6 +394,7 @@ function ReturnItemRow({ row, item, reload }) {
  * inspection step started from the shop counter, when the customer brings the goods back themselves.
  */
 function caseOptions(row) {
+  if (row.kind === 'REPLACEMENT') return replacementOptions(row);
   if (row.status === 'REQUESTED') return { main: 'APPROVE', others: ['REJECT'] };
   if (row.kind === 'REFUND_ONLY') return { main: refundOwed(row) ? 'PAY_REFUND' : null, others: ['REJECT'] };
   if (row.goodsStage === 'WAITING') return { main: 'SCHEDULE_PICKUP', others: ['PICK_UP', 'BROUGHT_IN', 'REJECT'] };
@@ -398,7 +413,15 @@ const STEP_COPY = {
   RECEIVE: { title: 'Inspect the returned goods', other: 'Inspect' },
   BROUGHT_IN: { title: 'Customer brought the goods to the shop', other: 'Customer brought it in' },
   PAY_REFUND: { title: 'Hand the refund back', other: 'Pay refund' },
+  APPROVE_REPLACEMENT: { title: 'Replace it', other: 'Replace it' },
+  RESERVE_STOCK: { title: 'Keep stock aside for this replacement', other: 'Keep stock aside' },
+  WAIT_FOR_STOCK: { title: 'Let this replacement wait for stock', other: 'Wait for stock' },
+  OFFER_REFUND: { title: 'Offer a refund instead', other: 'Offer a refund' },
+  CONVERT_TO_REFUND: { title: 'Give a refund instead of a replacement', other: 'Customer wants a refund' },
+  CLOSE_WITHOUT_REPLACEMENT: { title: 'Close without a replacement', other: 'Nothing wrong with it' },
 };
+/** Steps that end the case with nothing for the customer. */
+const NEGATIVE = ['REJECT', 'CLOSE_WITHOUT_REPLACEMENT'];
 /** A sensible note for factual steps, so a quick step needs no typing; it can still be changed. */
 const DEFAULT_NOTE = {
   SCHEDULE_PICKUP: 'Pickup arranged with the customer',
@@ -406,6 +429,9 @@ const DEFAULT_NOTE = {
   RECEIVE: 'Inspected at the shop',
   BROUGHT_IN: 'Customer brought the goods to the shop',
   PAY_REFUND: 'Cash refund handed back',
+  RESERVE_STOCK: 'Good item kept aside at the shop',
+  OFFER_REFUND: 'Refund offered to the customer',
+  CONVERT_TO_REFUND: 'Customer agreed to a refund on the phone',
 };
 
 /** The case's next step as one form, with the other allowed steps offered beside it. */
@@ -414,7 +440,9 @@ function CaseActions({ row, reload }) {
   const options = caseOptions(row);
   // The planned rider is the likely "who" for a pickup; a refund at the shop defaults to whoever records it.
   const defaultWho = (step) => (step === 'PICK_UP' || step === 'PICKUP_FAILED' ? (row.pickupAssigneeName ?? '') : '');
-  const [action, setActionState] = useState(options.main ?? options.others[0] ?? null);
+  // A replacement that moves on in its own order has no main step: its other steps are only offered.
+  const replacing = row.kind === 'REPLACEMENT';
+  const [action, setActionState] = useState(options.main ?? (replacing ? null : options.others[0]) ?? null);
   const [note, setNote] = useState(DEFAULT_NOTE[action] ?? '');
   const [amount, setAmount] = useState(paiseToRupeeInput(row.requestedAmountPaise));
   const [timing, setTiming] = useState('AFTER_INSPECTION');
@@ -432,11 +460,13 @@ function CaseActions({ row, reload }) {
   const [refund, setRefund] = useState(paiseToRupeeInput(row.approvedAmountPaise ?? 0));
   // What the customer is told when a case is rejected; the note below stays with staff.
   const [customerReason, setCustomerReason] = useState('');
+  const refundInstead = action === 'OFFER_REFUND' || action === 'CONVERT_TO_REFUND';
+  const quote = useApiQuery(`refund-quote:${row.id}:${refundInstead}`, () => (refundInstead ? fetchRefundQuote(row.id) : Promise.resolve(null)));
   const mutation = useReturnMutation((body) => returnAction(row.id, body), () => {
     toast.success('Case updated.');
     reload();
   });
-  if (!action) return null;
+  if (!action && options.others.length === 0) return null;
 
   const setAction = (next) => {
     setActionState(next);
@@ -490,6 +520,16 @@ function CaseActions({ row, reload }) {
         return { ...base, action, ...doneBy(), ...(paysAtDoor ? { payoutReference: receipt } : {}) };
       case 'PICKUP_FAILED':
         return { ...base, action, ...doneBy() };
+      case 'APPROVE_REPLACEMENT':
+        return { ...base, action, mode: 'PICKUP_FIRST' };
+      case 'RESERVE_STOCK':
+      case 'WAIT_FOR_STOCK':
+      case 'OFFER_REFUND':
+        return { ...base, action };
+      case 'CONVERT_TO_REFUND':
+        return { ...base, action, amountPaise: quote.data.refundPaise };
+      case 'CLOSE_WITHOUT_REPLACEMENT':
+        return { ...base, action, customerReason: customerReason.trim() };
       case 'PAY_REFUND':
         return { ...base, action, payoutReference: receipt, ...doneBy() };
       case 'RECEIVE':
@@ -532,43 +572,76 @@ function CaseActions({ row, reload }) {
     RECEIVE: 'Save inspection',
     BROUGHT_IN: 'Save inspection',
     PAY_REFUND: 'Record refund paid',
+    APPROVE_REPLACEMENT: 'Approve replacement',
+    RESERVE_STOCK: 'Keep stock aside',
+    WAIT_FOR_STOCK: 'Wait for stock',
+    OFFER_REFUND: 'Send the offer',
+    CONVERT_TO_REFUND: 'Change to a refund',
+    CLOSE_WITHOUT_REPLACEMENT: 'Close the case',
   }[action];
+  const negative = NEGATIVE.includes(action);
   const others = [options.main, ...options.others].filter((option) => option && option !== action);
+
+  const chooser = others.length > 0 ? (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <span className="text-[11px] text-muted">{action ? 'Or:' : 'You can also:'}</span>
+      {others.map((option) => (
+        <button
+          key={option}
+          type="button"
+          disabled={mutation.frozen}
+          onClick={() => setAction(option)}
+          className={cn(
+            'rounded-full border bg-surface px-2.5 py-0.5 text-xs font-medium disabled:opacity-50',
+            NEGATIVE.includes(option) ? 'border-danger/30 text-danger hover:bg-danger-soft' : 'border-line text-fg hover:border-primary hover:text-primary'
+          )}>
+          {option === options.main ? `Back to: ${STEP_COPY[option].title.toLowerCase()}` : option === 'SCHEDULE_PICKUP' && row.goodsStage === 'WAITING' ? 'Plan the pickup' : STEP_COPY[option].other}
+        </button>
+      ))}
+      {action && !options.main ? (
+        <button type="button" disabled={mutation.frozen} onClick={() => setAction(null)} className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs font-medium text-fg hover:border-primary hover:text-primary disabled:opacity-50">Not now</button>
+      ) : null}
+    </div>
+  ) : null;
+
+  if (!action) {
+    return (
+      <div className="space-y-2 rounded-xl border border-primary/30 bg-primary-soft/20 p-3">
+        <p className="flex items-center gap-2 text-sm font-semibold text-fg">
+          <Icon name="arrowRight" className="h-4 w-4 text-primary" />
+          <span>The faulty item is checked. Now pack and deliver <Link href={`/orders/${row.replacement.order.id}`} className="text-primary hover:underline">{row.replacement.order.orderNumber}</Link>.</span>
+        </p>
+        {chooser}
+      </div>
+    );
+  }
 
   return (
     <form
-      className={cn('rounded-xl border p-3', action === 'REJECT' ? 'border-danger/40 bg-danger-soft/30' : 'border-primary/30 bg-primary-soft/20')}
+      className={cn('rounded-xl border p-3', negative ? 'border-danger/40 bg-danger-soft/30' : 'border-primary/30 bg-primary-soft/20')}
       onSubmit={(event) => {
         event.preventDefault();
         void mutation.submit(buildBody);
       }}>
       <div className="mb-3 space-y-2">
         <p className="flex items-center gap-2 text-sm font-semibold text-fg">
-          <Icon name={action === 'REJECT' ? 'close' : 'arrowRight'} className={cn('h-4 w-4', action === 'REJECT' ? 'text-danger' : 'text-primary')} />
+          <Icon name={negative ? 'close' : 'arrowRight'} className={cn('h-4 w-4', negative ? 'text-danger' : 'text-primary')} />
           {action === 'SCHEDULE_PICKUP' && row.goodsStage === 'PICKUP_SCHEDULED' ? 'Plan the pickup again' : STEP_COPY[action].title}
         </p>
-        {others.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] text-muted">Or:</span>
-            {others.map((option) => (
-              <button
-                key={option}
-                type="button"
-                disabled={mutation.frozen}
-                onClick={() => setAction(option)}
-                className={cn(
-                  'rounded-full border bg-surface px-2.5 py-0.5 text-xs font-medium disabled:opacity-50',
-                  option === 'REJECT' ? 'border-danger/30 text-danger hover:bg-danger-soft' : 'border-line text-fg hover:border-primary hover:text-primary'
-                )}>
-                {option === options.main ? `Back to: ${STEP_COPY[option].title.toLowerCase()}` : option === 'SCHEDULE_PICKUP' && row.goodsStage === 'WAITING' ? 'Plan the pickup' : STEP_COPY[option].other}
-              </button>
-            ))}
-          </div>
-        ) : null}
+        {chooser}
       </div>
 
       <fieldset disabled={mutation.frozen} className="space-y-3">
         {action === 'APPROVE' ? <ApproveFields row={row} amount={amount} setAmount={setAmount} timing={timing} setTiming={setTiming} /> : null}
+
+        {action === 'APPROVE_REPLACEMENT' ? <ApproveReplacementFields row={row} /> : null}
+        {refundInstead ? <RefundInsteadFields action={action} quote={quote} confirmed={confirmed} setConfirmed={setConfirmed} /> : null}
+        {action === 'RESERVE_STOCK' ? (
+          <p className="text-xs text-muted">Keeps enough of your free stock for this replacement, so nobody else can buy it. Stock of other orders is never taken. If there is not enough yet, nothing changes.</p>
+        ) : null}
+        {action === 'WAIT_FOR_STOCK' ? (
+          <p className="text-xs text-muted">The item kept aside goes back on sale and the customer is told that the replacement is waiting for stock. Use this when the good item turns out to be missing or broken too.</p>
+        ) : null}
 
         {action === 'SCHEDULE_PICKUP' || action === 'PICK_UP' ? <PickupAddress order={row.order} /> : null}
 
@@ -613,6 +686,7 @@ function CaseActions({ row, reload }) {
           <>
             <p className="text-xs text-muted">
               Count what came back and check it. Say how many can be sold again; nothing is added to stock until you restock it.
+              {replacing ? ' Every item to be replaced must be here. If one is missing, or nothing is wrong, close the case without a replacement instead.' : ''}
             </p>
             <div className="space-y-2">
               {row.items.map((item) => (
@@ -653,20 +727,24 @@ function CaseActions({ row, reload }) {
           </div>
         ) : null}
 
-        {action === 'REJECT' ? (
+        {action === 'CLOSE_WITHOUT_REPLACEMENT' ? (
+          <p className="text-xs text-muted">For an item that turned out fine. Give it back to the customer: it is not added to your stock. The replacement is cancelled and its stock goes back on sale.</p>
+        ) : null}
+        {negative ? (
           <div>
             <TextArea
-              label="Reason shown to the customer (optional)"
+              label={action === 'REJECT' ? 'Reason shown to the customer (optional)' : 'Reason shown to the customer'}
+              required={action !== 'REJECT'}
               rows={2}
               minLength={5}
               maxLength={300}
               placeholder="e.g. The item has been used, so it cannot be returned."
-              hint="Shown in the app and in the “Return rejected” notification. Plain text, no links."
+              hint={`Shown in the app and in the “${replacing ? 'Replacement not accepted' : 'Return rejected'}” notification. Plain text, no links.`}
               value={customerReason}
               onChange={(event) => setCustomerReason(event.target.value)}
             />
             <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {CUSTOMER_REJECT_REASONS.map((text) => (
+              {(replacing ? NOT_REPLACED_REASONS : CUSTOMER_REJECT_REASONS).map((text) => (
                 <Chip key={text} active={customerReason === text} onClick={() => setCustomerReason(customerReason === text ? '' : text)}>{text}</Chip>
               ))}
             </div>
@@ -674,8 +752,8 @@ function CaseActions({ row, reload }) {
         ) : null}
 
         <TextArea
-          label={action === 'REJECT' ? 'Why is it rejected? (staff only)' : action === 'PICKUP_FAILED' ? 'What happened?' : action === 'SCHEDULE_PICKUP' && movingRider ? `Why is it moving from ${row.pickupRider.name}?` : 'Note for the record'}
-          hint={action === 'REJECT' ? 'Kept in the case history for staff. Never shown to the customer.' : undefined}
+          label={negative ? `Why is it ${action === 'REJECT' ? 'rejected' : 'closed'}? (staff only)` : action === 'PICKUP_FAILED' ? 'What happened?' : action === 'SCHEDULE_PICKUP' && movingRider ? `Why is it moving from ${row.pickupRider.name}?` : 'Note for the record'}
+          hint={negative ? 'Kept in the case history for staff. Never shown to the customer.' : undefined}
           rows={2}
           minLength={3}
           maxLength={1000}
@@ -687,7 +765,7 @@ function CaseActions({ row, reload }) {
       </fieldset>
       {mutation.error ? <p role="alert" className="mt-2 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">{mutation.error}</p> : null}
       <div className="mt-3 flex justify-end">
-        <Button type="submit" variant={action === 'REJECT' ? 'danger' : 'primary'} loading={mutation.busy}>
+        <Button type="submit" variant={negative ? 'danger' : 'primary'} loading={mutation.busy} disabled={refundInstead && !quote.data}>
           {mutation.uncertain ? 'Retry the same recording' : submitLabel}
         </Button>
       </div>
@@ -872,26 +950,19 @@ function RestockAction({ row, itemId, reload }) {
   );
 }
 
-/** Units of an order line already in a return; an inspected case counts what actually came back. */
-function unitsAlreadyReturned(cases, orderItemId) {
-  return cases
-    .filter((row) => row.status !== 'REJECTED' && row.status !== 'WITHDRAWN')
-    .flatMap((row) => row.items.map((item) => ({ item, received: Boolean(row.receivedAt) })))
-    .filter(({ item }) => item.orderItemId === orderItemId)
-    .reduce((sum, { item, received }) => sum + (received ? item.receivedQuantity : item.quantity), 0);
-}
-
 /** Records a new case: what kind, which goods, how much, and why. */
 function CreateReturnForm({ data, onSaved }) {
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState('RETURN_REFUND');
+  const [fault, setFault] = useState('');
   const [reason, setReason] = useState('');
   const [amount, setAmount] = useState('');
   const [quantities, setQuantities] = useState({});
   const mutation = useReturnMutation(createReturn, () => {
     toast.success('Request recorded. Review it before approving.');
     setOpen(false);
+    setFault('');
     setReason('');
     setAmount('');
     setQuantities({});
@@ -903,18 +974,20 @@ function CreateReturnForm({ data, onSaved }) {
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-line px-4 py-3">
         <p className="text-sm text-muted">Something wrong with this order? Record what the customer asked for.</p>
         <Button variant="primary" onClick={() => setOpen(true)}>
-          <Icon name="plus" className="h-4 w-4" /> Record a return or refund
+          <Icon name="plus" className="h-4 w-4" /> Record a return, refund or replacement
         </Button>
       </div>
     );
   }
 
-  const eligible = (item) => Math.max(0, item.quantity - unitsAlreadyReturned(data.cases, item.id));
+  // The server counts what the customer no longer has, also over replaced items.
+  const eligible = (item) => Math.max(0, item.quantity - item.givenBack);
   const qty = (item) => Math.min(eligible(item), Math.max(0, Number(quantities[item.id] ?? 0) || 0));
   const setQty = (item, value) => setQuantities((old) => ({ ...old, [item.id]: String(Math.min(eligible(item), Math.max(0, value))) }));
   const itemsValue = data.order.items.reduce((sum, item) => sum + qty(item) * item.unitPricePaise, 0);
   const takesGoods = kind !== 'REFUND_ONLY';
-  const paysCash = kind !== 'RETURN_ONLY';
+  const replaces = kind === 'REPLACEMENT';
+  const paysCash = kind !== 'RETURN_ONLY' && !replaces;
   const cashCollected = data.order.paymentStatus === 'COLLECTED';
   const refundable = data.order.grandTotalPaise - data.summary.completedRefundPaise;
 
@@ -924,20 +997,22 @@ function CreateReturnForm({ data, onSaved }) {
       onSubmit={(event) => {
         event.preventDefault();
         void mutation.submit(() => {
-          const paise = kind === 'RETURN_ONLY' ? 0 : parseRupeesToPaise(amount);
-          if (paise === null || (kind !== 'RETURN_ONLY' && paise <= 0)) throw new ApiError('VALIDATION_ERROR', 'Enter a positive refund amount with at most two decimal places.');
+          if (replaces && !fault) throw new ApiError('VALIDATION_ERROR', 'Choose what is wrong with the item.');
+          const paise = paysCash ? parseRupeesToPaise(amount) : 0;
+          if (paise === null || (paysCash && paise <= 0)) throw new ApiError('VALIDATION_ERROR', 'Enter a positive refund amount with at most two decimal places.');
           return {
             clientRequestId: randomId(),
             orderId: data.order.id,
             kind,
             reason,
             requestedAmountPaise: paise,
+            ...(replaces ? { faultReason: fault } : {}),
             items: kind === 'REFUND_ONLY' ? [] : data.order.items.filter((item) => qty(item) > 0).map((item) => ({ orderItemId: item.id, quantity: qty(item) })),
           };
         });
       }}>
       <div className="flex items-center justify-between gap-2">
-        <p className="text-sm font-semibold text-fg">Record a return or refund</p>
+        <p className="text-sm font-semibold text-fg">Record a return, refund or replacement</p>
         <button type="button" disabled={mutation.frozen} onClick={() => setOpen(false)} aria-label="Close the form" className="flex h-8 w-8 items-center justify-center rounded-md text-muted hover:bg-bg hover:text-fg">
           <Icon name="close" className="h-4 w-4" />
         </button>
@@ -950,10 +1025,17 @@ function CreateReturnForm({ data, onSaved }) {
         </p>
       ) : null}
 
+      {!cashCollected && replaces ? (
+        <p className="flex items-start gap-2 rounded-lg bg-warning-soft px-3 py-2 text-xs text-warning">
+          <Icon name="alert" className="mt-0.5 h-3.5 w-3.5" />
+          This order is not fully paid yet. An item can only be replaced once the order is paid in full.
+        </p>
+      ) : null}
+
       <fieldset disabled={mutation.frozen} className="space-y-4">
         <div>
           <legend className="mb-1.5 text-sm font-medium text-fg">What does the customer want?</legend>
-          <div className="grid gap-2 sm:grid-cols-3">
+          <div className="grid gap-2 sm:grid-cols-2">
             {Object.entries(RETURN_KIND_LABEL).map(([key, label]) => (
               <label key={key} className={cn('flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary/40', kind === key ? 'border-primary bg-primary-soft/40' : 'border-line hover:bg-bg')}>
                 <input type="radio" name="return-kind" value={key} checked={kind === key} onChange={() => setKind(key)} className="sr-only" />
@@ -969,13 +1051,27 @@ function CreateReturnForm({ data, onSaved }) {
           </div>
         </div>
 
+        {replaces ? (
+          <div>
+            <p className="mb-1.5 text-sm font-medium text-fg">What is wrong with it?</p>
+            <div className="flex flex-wrap gap-1.5">
+              {Object.entries(FAULT_REASON_LABEL).map(([key, label]) => (
+                <Chip key={key} active={fault === key} onClick={() => setFault(key)}>{label}</Chip>
+              ))}
+            </div>
+            <p className="mt-1.5 text-xs text-muted">Only for faulty items. When the customer simply changed their mind, use “Return and refund”. You can also change a replacement to a refund later.</p>
+          </div>
+        ) : null}
+
         {takesGoods ? (
           <div>
             <div className="mb-1.5 flex items-center justify-between gap-2">
-              <p className="text-sm font-medium text-fg">Which items come back?</p>
-              <button type="button" onClick={() => setQuantities(Object.fromEntries(data.order.items.map((item) => [item.id, String(eligible(item))])))} className="text-xs font-semibold text-primary hover:underline">
-                Return everything
-              </button>
+              <p className="text-sm font-medium text-fg">{replaces ? 'Which items are faulty?' : 'Which items come back?'}</p>
+              {replaces ? null : (
+                <button type="button" onClick={() => setQuantities(Object.fromEntries(data.order.items.map((item) => [item.id, String(eligible(item))])))} className="text-xs font-semibold text-primary hover:underline">
+                  Return everything
+                </button>
+              )}
             </div>
             <div className="overflow-hidden rounded-lg border border-line">
               {data.order.items.map((item) => {
@@ -985,11 +1081,13 @@ function CreateReturnForm({ data, onSaved }) {
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-fg">{item.productName}{item.packLabel ? <span className="text-muted"> · {item.packLabel}</span> : null}</p>
                       <p className="text-xs text-muted">
-                        {formatCurrency(item.unitPricePaise)} each · {max} of {item.quantity} can be returned
-                        {item.isReturnable === false ? ' · bought as not returnable (customers cannot ask for it in the app)' : ''}
+                        {formatCurrency(item.unitPricePaise)} each · {max} of {item.quantity} can be {replaces ? 'replaced' : 'returned'}
+                        {item.replacementGeneration > 0 ? ` · came as a replacement in ${item.orderNumber}` : ''}
+                        {!replaces && item.isReturnable === false ? ' · bought as not returnable (customers cannot ask for it in the app)' : ''}
+                        {replaces && !item.isReplaceable ? ' · sold without a replacement promise; you may still replace it' : ''}
                       </p>
                     </div>
-                    <Stepper label={`Quantity of ${item.productName} to return`} value={qty(item)} max={max} onChange={(value) => setQty(item, value)} />
+                    <Stepper label={`Quantity of ${item.productName} to ${replaces ? 'replace' : 'return'}`} value={qty(item)} max={max} onChange={(value) => setQty(item, value)} />
                   </div>
                 );
               })}
@@ -1018,7 +1116,7 @@ function CreateReturnForm({ data, onSaved }) {
         <div>
           <TextArea label="Reason" required rows={2} minLength={3} maxLength={1000} placeholder="What happened, in a few words" value={reason} onChange={(event) => setReason(event.target.value)} />
           <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {QUICK_REASONS.map((text) => (
+            {QUICK_REASONS.filter((text) => !replaces || text !== 'Customer changed mind').map((text) => (
               <button key={text} type="button" onClick={() => setReason(text)} className="rounded-full bg-bg px-2.5 py-0.5 text-xs text-muted hover:bg-primary-soft hover:text-primary">
                 {text}
               </button>

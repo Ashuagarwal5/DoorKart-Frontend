@@ -7,7 +7,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonClass } from "@/components/ui/button";
 import { DataTable } from "@/components/ui/data-table";
 import { Dropdown } from "@/components/ui/dropdown";
-import { DatePicker } from "@/components/ui/date-picker";
 import { Icon } from "@/components/ui/icons";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination, toPageSize } from "@/components/ui/pagination";
@@ -41,6 +40,9 @@ import {
   RETURN_STATUS_TONE,
   nextStep,
 } from "./return-labels";
+import { PeriodPicker } from "./period-picker";
+import { FAULT_REASON_LABEL } from "./replacement-model";
+import { ReplacementReport } from "./replacement-report";
 import { StartReturnDialog } from "./start-return-dialog";
 
 const STATUSES = ["REQUESTED", "APPROVED", "COMPLETED", "REJECTED", "WITHDRAWN"];
@@ -132,19 +134,31 @@ function buildColumns(now) {
             ) : null}
           </div>
         ) : (
-          <p
-            className="line-clamp-2 max-w-xs break-words text-sm"
-            title={row.reason}
-          >
-            {row.reason}
-          </p>
+          <div className="max-w-xs text-sm" title={row.reason}>
+            {row.kind === "REPLACEMENT" ? (
+              <p className="font-medium text-fg">
+                {FAULT_REASON_LABEL[row.replacement.faultReason]}
+              </p>
+            ) : null}
+            <p className="line-clamp-2 break-words">{row.reason}</p>
+          </div>
         ),
     },
     {
       key: "amount",
       header: "Refund",
       align: "right",
-      cell: (row) => (
+      cell: (row) => row.kind === "REPLACEMENT" ? (
+        // No money: the order that brings the good item instead.
+        <div className="whitespace-nowrap text-xs text-muted">
+          {row.replacement.order ? (
+            <Link href={`/orders/${row.replacement.order.id}`} className="font-mono font-semibold text-primary hover:underline">
+              {row.replacement.order.orderNumber}
+            </Link>
+          ) : null}
+          <p>{row.replacement.order?.awaitingStock && row.status === "APPROVED" ? "Waiting for stock" : "No refund"}</p>
+        </div>
+      ) : (
         <div className="whitespace-nowrap">
           <p className="font-bold text-fg">
             {formatCurrency(
@@ -241,7 +255,7 @@ const STEPS = [
   {
     icon: "orders",
     title: "Record it on the order",
-    text: "Open the delivered order and choose return, refund, or both.",
+    text: "Open the delivered order and choose return, refund, both, or a replacement.",
   },
   {
     icon: "check",
@@ -308,6 +322,8 @@ export function ReturnsPage() {
     kind: oneOf(url.get("kind"), Object.keys(RETURN_KIND_LABEL)),
     goodsStage: oneOf(url.get("goods"), Object.keys(GOODS_FILTER)),
     requestedBy: oneOf(url.get("from"), SOURCES),
+    // Replacements that cannot go out until the item is in stock.
+    awaitingStock: oneOf(url.get("awaitingStock"), ["true"]),
     search: url.get("search") || undefined,
   };
   if (clearingSearch && !filters.search) {
@@ -343,10 +359,14 @@ export function ReturnsPage() {
       label: REQUESTED_BY_LABEL[filters.requestedBy],
       clear: () => url.set({ from: "" }),
     },
+    filters.awaitingStock && {
+      label: "Replacements waiting for stock",
+      clear: () => url.set({ awaitingStock: "" }),
+    },
   ].filter(Boolean);
   const clearAll = () => {
     setClearingSearch(true);
-    url.set({ status: "", kind: "", goods: "", from: "", search: "" });
+    url.set({ status: "", kind: "", goods: "", from: "", awaitingStock: "", search: "" });
   };
   const showCustomerRequests = () =>
     url.set({ status: "REQUESTED", from: "CUSTOMER", goods: "" });
@@ -358,7 +378,7 @@ export function ReturnsPage() {
     <>
       <PageHeader
         title="Returns & refunds"
-        description="Every return and refund case, with what each one still needs from the shop."
+        description="Every return, refund and replacement case, with what each one still needs from the shop."
         actions={
           // With no cases yet, the how-it-works panel carries this button instead.
           noCasesAtAll ? null : (
@@ -375,8 +395,8 @@ export function ReturnsPage() {
           icon="returns"
           value={stats?.total}
           loading={!stats}
-          active={!filters.status && !filters.goodsStage && !filters.requestedBy}
-          onClick={() => url.set({ status: "", goods: "", from: "" })}
+          active={!filters.status && !filters.goodsStage && !filters.requestedBy && !filters.awaitingStock}
+          onClick={() => url.set({ status: "", goods: "", from: "", awaitingStock: "" })}
         />
         <StatCard
           label="To review"
@@ -438,6 +458,25 @@ export function ReturnsPage() {
             <Button onClick={() => url.set({ status: "", from: "" })}>Show all cases</Button>
           ) : (
             <Button variant="primary" onClick={showCustomerRequests}>Show them</Button>
+          )}
+        </div>
+      ) : null}
+      {stats?.replacementsAwaitingStock > 0 ? (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning/30 bg-warning-soft/40 px-4 py-3">
+          <p className="flex items-center gap-2 text-sm text-fg">
+            <Icon name="inventory" className="h-4 w-4 text-warning" />
+            <span>
+              <strong>{stats.replacementsAwaitingStock}</strong>{" "}
+              {stats.replacementsAwaitingStock === 1 ? "replacement waits" : "replacements wait"} for stock.
+              {stats.replacementsStockReady > 0
+                ? ` For ${stats.replacementsStockReady} of them the stock has arrived: keep it aside now.`
+                : ""}
+            </span>
+          </p>
+          {filters.awaitingStock ? (
+            <Button onClick={() => url.set({ awaitingStock: "" })}>Show all cases</Button>
+          ) : (
+            <Button variant="primary" onClick={() => url.set({ awaitingStock: "true", status: "", goods: "", from: "", kind: "" })}>Show them</Button>
           )}
         </div>
       ) : null}
@@ -580,6 +619,8 @@ export function ReturnsPage() {
         </div>
       )}
 
+      {noCasesAtAll ? null : <ReplacementReport />}
+
       <StartReturnDialog open={starting} onClose={() => setStarting(false)} />
     </>
   );
@@ -654,35 +695,6 @@ function TodayPickups() {
   );
 }
 
-/** A shop calendar day (IST) as YYYY-MM-DD, `daysAgo` days before today. */
-function shopDay(daysAgo = 0) {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Kolkata",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date(Date.now() - daysAgo * 86_400_000));
-}
-
-const PRESETS = [
-  {
-    key: "today",
-    label: "Today",
-    range: () => ({ from: shopDay(0), to: shopDay(0) }),
-  },
-  {
-    key: "week",
-    label: "Last 7 days",
-    range: () => ({ from: shopDay(6), to: shopDay(0) }),
-  },
-  {
-    key: "month",
-    label: "This month",
-    range: () => ({ from: `${shopDay(0).slice(0, 8)}01`, to: shopDay(0) }),
-  },
-  { key: "all", label: "All time", range: () => ({ from: "", to: "" }) },
-];
-
 const TILE = {
   success: "bg-success-soft text-success",
   warning: "bg-warning-soft text-warning",
@@ -731,11 +743,6 @@ function CashSection() {
   const cash = useApiQuery(`cash:${period.from}:${period.to}`, () =>
     fetchReconciliation(period.from, period.to),
   );
-  const activePreset = PRESETS.find((preset) => {
-    const range = preset.range();
-    return range.from === period.from && range.to === period.to;
-  })?.key;
-
   return (
     <div className="space-y-3 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -745,48 +752,7 @@ function CashSection() {
             Cash collected on delivery against cash handed back as refunds.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div
-            role="group"
-            aria-label="Quick range"
-            className="flex flex-wrap gap-1 rounded-lg bg-bg p-1"
-          >
-            {PRESETS.map((preset) => (
-              <button
-                key={preset.key}
-                type="button"
-                aria-pressed={activePreset === preset.key}
-                onClick={() => setPeriod(preset.range())}
-                className={cn(
-                  "rounded-md px-2.5 py-1 text-xs font-semibold transition",
-                  activePreset === preset.key
-                    ? "bg-primary text-on-primary shadow-sm"
-                    : "text-muted hover:bg-surface hover:text-fg",
-                )}
-              >
-                {preset.label}
-              </button>
-            ))}
-          </div>
-          <DatePicker
-            label="From"
-            labelStyle="inline"
-            className="w-44"
-            value={period.from}
-            max={period.to || undefined}
-            onChange={(from) => setPeriod({ ...period, from })}
-            placeholder="Any"
-          />
-          <DatePicker
-            label="To"
-            labelStyle="inline"
-            className="w-44"
-            value={period.to}
-            min={period.from || undefined}
-            onChange={(to) => setPeriod({ ...period, to })}
-            placeholder="Any"
-          />
-        </div>
+        <PeriodPicker period={period} onChange={setPeriod} />
       </div>
       <QueryView query={cash} skeleton={<CardsSkeleton count={4} />}>
         {(data) => (

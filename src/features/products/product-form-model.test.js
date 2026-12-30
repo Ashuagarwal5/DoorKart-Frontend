@@ -93,6 +93,13 @@ describe('toCreateInput', () => {
     expect(toCreateInput(filled({ returnWindowDays: '3', openBoxDelivery: true }))).toMatchObject({ returnWindowDays: 3, openBoxDelivery: true });
   });
 
+  it('promises no replacement unless switched on, with the shop default when no days are typed', () => {
+    expect(toCreateInput(filled())).toMatchObject({ isReplaceable: false, replacementWindowDays: null });
+    expect(toCreateInput(filled({ isReplaceable: true, replacementWindowDays: '10' }))).toMatchObject({ isReplaceable: true, replacementWindowDays: 10 });
+    for (const bad of ['0', '61', '2.5']) expect(validate(filled({ replacementWindowDays: bad }), 'create').replacementWindowDays).toBeDefined();
+    for (const ok of ['', '1', '60']) expect(validate(filled({ replacementWindowDays: ok }), 'create').replacementWindowDays).toBeUndefined();
+  });
+
   it('asks for a custom charge of at least Rs 1 and return days from 1 to 60', () => {
     for (const bad of ['', '0.50', 'abc']) expect(validate(filled({ deliveryChargeMode: 'CUSTOM', deliveryCharge: bad }), 'create').deliveryChargePaise).toBeDefined();
     expect(validate(filled({ deliveryChargeMode: 'CUSTOM', deliveryCharge: '1' }), 'create').deliveryChargePaise).toBeUndefined();
@@ -120,6 +127,12 @@ describe('toUpdateInput', () => {
   it('sends nothing for fields an older server did not return', () => {
     const olderProduct = Object.fromEntries(Object.entries(product).filter(([key]) => !['brand', 'allowBackorder', 'gstRatePercent'].includes(key)));
     expect(toUpdateInput({ ...initialValues(olderProduct), sellingPrice: '799' }, olderProduct)).toEqual({ sellingPricePaise: 79900 });
+  });
+
+  it('sends the replacement promise only when it was changed', () => {
+    const replaceable = { ...product, isReplaceable: true, replacementWindowDays: 10 };
+    expect(toUpdateInput(initialValues(replaceable), replaceable)).toEqual({});
+    expect(toUpdateInput({ ...initialValues(product), isReplaceable: true, replacementWindowDays: '3' }, product)).toEqual({ isReplaceable: true, replacementWindowDays: 3 });
   });
 
   it('sends the Returnable switch only when it was changed', () => {

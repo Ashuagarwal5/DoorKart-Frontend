@@ -1,4 +1,6 @@
-export const RETURN_KIND_LABEL = { RETURN_ONLY: 'Return only', REFUND_ONLY: 'Refund only', RETURN_REFUND: 'Return and refund' };
+import { replacementNextStep } from './replacement-model';
+
+export const RETURN_KIND_LABEL = { RETURN_ONLY: 'Return only', REFUND_ONLY: 'Refund only', RETURN_REFUND: 'Return and refund', REPLACEMENT: 'Replacement' };
 
 /** What each case state means to the shop, in plain words. */
 export const RETURN_STATUS_LABEL = { REQUESTED: 'Needs review', APPROVED: 'In progress', REJECTED: 'Rejected', COMPLETED: 'Completed', WITHDRAWN: 'Withdrawn' };
@@ -45,6 +47,8 @@ export const refundOwed = (row) => row.status === 'APPROVED' && (row.approvedAmo
  * where the goods are and the refund) and closes the case when every one that applies is done.
  */
 export function nextStep(row) {
+  const own = row.kind === 'REPLACEMENT' ? replacementNextStep(row) : null;
+  if (own) return own;
   if (row.status === 'REQUESTED') {
     return { text: row.requestedBy === 'CUSTOMER' ? 'Customer asked in the app: review, then approve or reject' : 'Review it, then approve or reject', urgent: true };
   }

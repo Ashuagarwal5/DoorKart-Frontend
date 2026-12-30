@@ -1,6 +1,8 @@
 'use client';
 
 import { OrderReturnsPanel } from '@/features/returns/order-returns';
+import { isReplacement, OrderPaymentBadge, ReplacementBadge } from '@/features/returns/replacement-badge';
+import { FAULT_REASON_LABEL } from '@/features/returns/replacement-model';
 import { ReturnBadge } from '@/features/returns/return-badge';
 
 import Link from 'next/link';
@@ -13,7 +15,7 @@ import { Icon } from '@/components/ui/icons';
 import { ProductThumb } from '@/components/products/product-thumb';
 import { PageHeader } from '@/components/ui/page-header';
 import { QueryView, DetailSkeleton } from '@/components/ui/states';
-import { OrderStatusBadge, PaymentStatusBadge } from '@/components/ui/status-badge';
+import { OrderStatusBadge } from '@/components/ui/status-badge';
 import { CollectCashAction, OrderActions } from '@/features/orders/order-actions';
 import { OrderPaymentsCard } from '@/features/orders/order-payments-card';
 import { addressText } from '@/features/orders/customer-contact';
@@ -41,6 +43,7 @@ function lineTermChips(item) {
   else if (item.returnWindowDays != null) chips.push(`${item.returnWindowDays}-day return`);
   if (item.deliveryChargeMode === 'FREE') chips.push('Free delivery');
   if (item.deliveryChargeMode === 'CUSTOM' && item.deliveryChargePaise != null) chips.push(`Delivery ${formatCurrency(item.deliveryChargePaise)}`);
+  if (item.isReplaceable) chips.push(`${item.replacementWindowDays}-day replacement`);
   if (item.openBoxPromised) chips.push('Open-box');
   return chips;
 }
@@ -131,7 +134,7 @@ function OrderFacts({ order }) {
   return (
     <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
       <Fact icon="rupee" label="Order total" hint={`${order.items.length} ${order.items.length === 1 ? 'product' : 'products'} · ${units} ${units === 1 ? 'unit' : 'units'}`}>{formatCurrency(order.grandTotalPaise)}</Fact>
-      <Fact icon="returns" label="Payment" tone={due ? 'text-warning' : 'text-success'} hint={paymentHint}>{order.paymentStatus === 'COLLECTED' ? 'Paid in full' : order.orderStatus === 'CANCELLED' ? 'Not needed' : `${formatCurrency(owed)} due`}</Fact>
+      <Fact icon="returns" label="Payment" tone={due ? 'text-warning' : 'text-success'} hint={paymentHint}>{isReplacement(order) ? 'Nothing to pay' : order.paymentStatus === 'COLLECTED' ? 'Paid in full' : order.orderStatus === 'CANCELLED' ? 'Not needed' : `${formatCurrency(owed)} due`}</Fact>
       <Fact icon="location" label="Deliver to" hint={`${address.city} - ${address.pincode}`}>{address.area}</Fact>
       <Fact icon="bell" label={delivered ? 'Delivered in' : isOpen ? 'Open for' : 'Placed'} hint={formatDateTime(order.createdAt)}>
         {delivered ? spanText(new Date(delivered.createdAt) - new Date(order.createdAt)) : isOpen ? spanText(now - new Date(order.createdAt).getTime()) : formatDateTime(order.createdAt)}
@@ -205,8 +208,27 @@ function OrderTotals({ order }) {
   );
 }
 
+/** The same for a replacement: it is decided on the order first bought, so this only packs and delivers it. */
+function replacementStep(order) {
+  const { blockedBy } = order.replacement;
+  switch (order.orderStatus) {
+    case 'CANCELLED':
+      return { icon: 'close', title: 'Replacement cancelled', hint: 'It was not sent. The original order says what was decided instead.' };
+    case 'DELIVERED':
+      return { icon: 'check', title: 'Replacement delivered', hint: 'There was nothing to pay.' };
+    case 'OUT_FOR_DELIVERY':
+      return { icon: 'delivery', title: 'Replacement on its way', hint: 'Nothing to collect. Record the delivery when it is done.' };
+    default:
+      if (order.handover.goodsNeedChecking) return { icon: 'products', title: 'Check the refused goods first', hint: 'The customer refused them at the door. Check them below, then send it again or wait for new stock.' };
+      if (blockedBy) return { icon: 'clock', title: 'Not ready to go out yet', hint: blockedBy };
+      return null;
+  }
+}
+
 /** What the order is waiting for, in the shop's words. */
 function nextStep(order) {
+  const own = isReplacement(order) ? replacementStep(order) : null;
+  if (own) return own;
   switch (order.orderStatus) {
     case 'PLACED':
       return { icon: 'bell', title: 'New order: approve or reject it', hint: 'Check the items and address, and call the customer if anything is unclear.' };
@@ -220,7 +242,7 @@ function nextStep(order) {
         : { icon: 'delivery', title: 'Out for delivery', hint: 'Already paid in full: nothing to collect. Record the delivery when it is done.' };
     case 'DELIVERY_FAILED':
       if (order.handover.goodsNeedChecking) return { icon: 'products', title: 'Check the returned goods first', hint: 'The customer refused them at the door. Check them below, then keep or cancel the order.' };
-      return { icon: 'alert', title: 'Delivery failed', hint: 'Send it out again, or cancel the order.' };
+      return { icon: 'alert', title: 'Delivery failed', hint: isReplacement(order) ? 'Send it out again, or decide something else on the original order.' : 'Send it out again, or cancel the order.' };
     case 'DELIVERED':
       return order.paymentStatus === 'PENDING'
         ? { icon: 'returns', title: 'Delivered, cash not yet recorded', hint: `${formatCurrency(order.amountDuePaise ?? order.grandTotalPaise)} is still to be marked as collected.` }
@@ -267,6 +289,21 @@ function NextStep({ order, reload }) {
   );
 }
 
+/** On a replacement: why it exists, and where everything about it is decided. */
+function ReplacementCard({ order }) {
+  const { originalOrder, faultReason } = order.replacement;
+  return (
+    <Card title="Replacement">
+      <p className="text-sm text-fg">
+        This order brings a good item for a faulty one ({(FAULT_REASON_LABEL[faultReason] ?? faultReason).toLowerCase()}). Pickups, stock, a refund instead, and later returns are all handled on the original order.
+      </p>
+      <Link href={`/orders/${originalOrder.id}#returns`} className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline">
+        Open {originalOrder.orderNumber} <Icon name="arrowRight" className="h-3.5 w-3.5" />
+      </Link>
+    </Card>
+  );
+}
+
 function OrderDetailContent({ order, reload }) {
   const address = order.deliveryAddress;
 
@@ -284,10 +321,18 @@ function OrderDetailContent({ order, reload }) {
                 <h1 className="break-all text-2xl font-bold tracking-tight text-fg">{order.orderNumber}</h1>
                 <CopyNumber orderNumber={order.orderNumber} />
                 <OrderStatusBadge status={order.orderStatus} label={statusLabel(order)} />
-                <PaymentStatusBadge status={order.paymentStatus} />
+                <OrderPaymentBadge order={order} />
+                <ReplacementBadge order={order} />
                 <ReturnBadge returns={order.returns} href="#returns" />
               </div>
-              <p className="mt-1 text-sm text-muted">Placed {formatDateTime(order.createdAt)}</p>
+              <p className="mt-1 text-sm text-muted">
+                {isReplacement(order) ? (
+                  <>
+                    Created {formatDateTime(order.createdAt)} to replace an item of{' '}
+                    <Link href={`/orders/${order.replacement.originalOrder.id}#returns`} className="font-semibold text-primary hover:underline">{order.replacement.originalOrder.orderNumber}</Link>
+                  </>
+                ) : `Placed ${formatDateTime(order.createdAt)}`}
+              </p>
             </div>
           </div>
           <Button onClick={() => window.print()} className="gap-2">
@@ -316,7 +361,7 @@ function OrderDetailContent({ order, reload }) {
 
             <OrderTimeline order={order} />
             <div id="returns" className="scroll-mt-24">
-              <OrderReturnsPanel orderId={order.id} orderUpdatedAt={order.updatedAt} />
+              {isReplacement(order) ? <ReplacementCard order={order} /> : <OrderReturnsPanel orderId={order.id} orderUpdatedAt={order.updatedAt} />}
             </div>
           </div>
 
@@ -325,7 +370,7 @@ function OrderDetailContent({ order, reload }) {
             <OrderGoodsCheck order={order} onChanged={reload} />
             <OrderHandoverCard order={order} onChanged={reload} />
 
-            <OrderPaymentsCard order={order} onChanged={reload} />
+            {isReplacement(order) ? null : <OrderPaymentsCard order={order} onChanged={reload} />}
 
             <OrderRiderCard key={`${order.rider?.id ?? 'none'}:${order.riderHistory?.length ?? 0}`} order={order} onChanged={reload} />
 

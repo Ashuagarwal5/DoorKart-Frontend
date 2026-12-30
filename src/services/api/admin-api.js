@@ -55,6 +55,8 @@ export const verifyOrderDeliveryCode = (id, code) =>
 /** Confirms the delivery with the customer by phone instead of the code: { spokeToCustomer, reason, note }. */
 export const confirmDeliveryByPhone = (id, body) =>
   apiRequest(`/orders/${encodeURIComponent(id)}/delivery-assist`, { method: 'POST', body });
+/** Whether every product of a category (and below it) is replaced when faulty: { categoryId, isReplaceable, replacementWindowDays }. */
+export const setCategoryReplacement = (body) => apiRequest('/products/category-replacement', { method: 'POST', body });
 /** Refused open-box goods, checked: { decision, items: [{ productId, backToStock, writeOff }], note }. */
 export const recordGoodsCheck = (id, body) =>
   apiRequest(`/orders/${encodeURIComponent(id)}/goods-check`, { method: 'POST', body });
