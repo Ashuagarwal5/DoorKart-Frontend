@@ -77,12 +77,15 @@ export function OrderCustomerCard({ order }) {
       {customer && customer.otherOrders.length > 0 ? (
         <div className="mt-5 border-t border-line pt-4">
           <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">Other orders</p>
-          <ul className="space-y-2">
+          <ul className="space-y-3">
             {customer.otherOrders.map((other) => (
-              <li key={other.id} className="flex items-center justify-between gap-2 text-sm">
-                <Link href={`/orders/${other.id}`} className="font-medium text-primary hover:underline">{other.orderNumber}</Link>
+              <li key={other.id} className="text-sm">
+                {/* The status has its own line: beside the number, a long one pushed the price out of this narrow card. */}
+                <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-2">
+                  <Link href={`/orders/${other.id}`} className="whitespace-nowrap font-medium text-primary hover:underline">{other.orderNumber}</Link>
+                  <span className="ml-auto tabular-nums text-fg">{formatCurrency(other.grandTotalPaise)}</span>
+                </div>
                 <Badge tone={ORDER_STATUS_TONE[other.orderStatus]}>{other.cancelledBy ? CANCELLED_BY_LABEL[other.cancelledBy] : ORDER_STATUS_LABEL[other.orderStatus]}</Badge>
-                <span className="w-16 text-right tabular-nums text-fg">{formatCurrency(other.grandTotalPaise)}</span>
               </li>
             ))}
           </ul>
