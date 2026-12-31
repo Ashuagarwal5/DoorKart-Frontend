@@ -1,7 +1,7 @@
 'use client';
 
 import { OrderReturnsPanel } from '@/features/returns/order-returns';
-import { isReplacement, OrderPaymentBadge, ReplacementBadge } from '@/features/returns/replacement-badge';
+import { isReplacement, isSwapPending, OrderPaymentBadge, ReplacementBadge } from '@/features/returns/replacement-badge';
 import { FAULT_REASON_LABEL } from '@/features/returns/replacement-model';
 import { ReturnBadge } from '@/features/returns/return-badge';
 
@@ -215,8 +215,9 @@ function replacementStep(order) {
     case 'CANCELLED':
       return { icon: 'close', title: 'Replacement cancelled', hint: 'It was not sent. The original order says what was decided instead.' };
     case 'DELIVERED':
-      return { icon: 'check', title: 'Replacement delivered', hint: 'There was nothing to pay.' };
+      return { icon: 'check', title: 'Replacement delivered', hint: 'There was nothing to pay. Recorded by mistake? A super admin can undo it on the original order.' };
     case 'OUT_FOR_DELIVERY':
+      if (isSwapPending(order)) return { icon: 'refresh', title: 'On its way, to be swapped', hint: 'At the door: collect the faulty item, then hand over the good one. Nothing to pay.' };
       return { icon: 'delivery', title: 'Replacement on its way', hint: 'Nothing to collect. Record the delivery when it is done.' };
     default:
       if (order.handover.goodsNeedChecking) return { icon: 'products', title: 'Check the refused goods first', hint: 'The customer refused them at the door. Check them below, then send it again or wait for new stock.' };
@@ -291,12 +292,20 @@ function NextStep({ order, reload }) {
 
 /** On a replacement: why it exists, and where everything about it is decided. */
 function ReplacementCard({ order }) {
-  const { originalOrder, faultReason } = order.replacement;
+  const { originalOrder, faultReason, collect } = order.replacement;
   return (
     <Card title="Replacement">
       <p className="text-sm text-fg">
         This order brings a good item for a faulty one ({(FAULT_REASON_LABEL[faultReason] ?? faultReason).toLowerCase()}). Pickups, stock, a refund instead, and later returns are all handled on the original order.
       </p>
+      {isSwapPending(order) ? (
+        <div className="mt-3 rounded-lg bg-primary-soft px-3 py-2 text-sm text-fg">
+          <p className="font-semibold">Collect the faulty item at the door</p>
+          <ul>
+            {collect.map((item) => <li key={`${item.productName}-${item.packLabel ?? ''}`}>{item.quantity} × {item.productName}{item.packLabel ? ` · ${item.packLabel}` : ''}</li>)}
+          </ul>
+        </div>
+      ) : null}
       <Link href={`/orders/${originalOrder.id}#returns`} className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline">
         Open {originalOrder.orderNumber} <Icon name="arrowRight" className="h-3.5 w-3.5" />
       </Link>

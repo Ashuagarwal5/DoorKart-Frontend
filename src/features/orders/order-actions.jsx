@@ -12,6 +12,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { useAdmin } from '@/features/auth/auth-context';
 import { OPEN_BOX_REASONS } from '@/constants/delivery';
 import { orderAction, ORDER_ACTION_DONE } from '@/constants/status';
+import { isSwapPending } from '@/features/returns/replacement-badge';
 import { changeOrderStatus, recordCashCollected, reopenDelivery, undoCashCollection } from '@/services/api/admin-api';
 import { formatCurrency } from '@/utils/money';
 import { ApiError } from '@/services/api/api-error';
@@ -82,6 +83,20 @@ const CONFIRMATIONS = {
   },
 };
 
+/** Delivered, with the faulty item collected in the same visit. Not a status of its own: the server gets both facts together. */
+const SWAP = 'SWAP';
+const SWAP_CONFIRMATION = {
+  title: 'Swap completed?',
+  tone: 'primary',
+  noteLabel: 'Note (optional)',
+  body: (
+    <>
+      <p>Press this only when <strong>both</strong> happened: you have the faulty item, and the customer has the good one. There is nothing to pay.</p>
+      <p>The good item leaves your stock. Check the faulty one at the shop afterwards. A mistake can be undone only by a super admin, until the faulty item is checked.</p>
+    </>
+  ),
+};
+
 /** Turning down a new order is the same cancellation, worded as the decision the shop is making. */
 const REJECTION = {
   title: 'Reject this order?',
@@ -101,12 +116,16 @@ const APPROVAL = { ...CONFIRMATIONS.CONFIRMED, title: 'Approve this order?' };
 
 /** Every change is confirmed first, so a stray click moves nothing. */
 function confirmationFor(from, to) {
+  if (to === SWAP) return SWAP_CONFIRMATION;
   if (from === 'PLACED' && to === 'CANCELLED') return REJECTION;
   if (from === 'PLACED' && to === 'CONFIRMED') return APPROVAL;
   return CONFIRMATIONS[to];
 }
 
+const actionOf = (from, to) => (to === SWAP ? { label: 'Swap completed' } : orderAction(from, to));
+
 const ACTION_ICON = {
+  [SWAP]: 'refresh',
   CONFIRMED: 'check',
   PACKED: 'products',
   OUT_FOR_DELIVERY: 'delivery',
@@ -125,15 +144,19 @@ export function OrderActions({ order, onChanged, compact = false, quiet = false 
   // What was found at the door, for orders with open-box items.
   const [openBoxAccepted, setOpenBoxAccepted] = useState(false);
   const [openBoxReason, setOpenBoxReason] = useState('');
+  // A swap that failed halfway: the faulty item came along, the good one was not handed over.
+  const [oldItemCollected, setOldItemCollected] = useState(false);
   const open = (status) => {
+    setOldItemCollected(false);
     setOpenBoxAccepted(false);
     setOpenBoxReason('');
     setConfirming(status);
   };
 
   /** Runs the change. A refusal (409) means the order moved on elsewhere, so refresh first. */
-  const apply = async (status, note) => {
-    const door = {};
+  const apply = async (choice, note) => {
+    const status = choice === SWAP ? 'DELIVERED' : choice;
+    const door = choice === SWAP || (choice === 'DELIVERY_FAILED' && oldItemCollected) ? { oldItemCollected: true } : {};
     if (order.openBox && status === 'DELIVERED') {
       if (!openBoxAccepted) throw new ApiError('OPEN_BOX_CHECK_REQUIRED', 'Tick the box once the customer has looked at the open-box items and accepts them.');
       door.openBoxAccepted = true;
@@ -147,11 +170,14 @@ export function OrderActions({ order, onChanged, compact = false, quiet = false 
       }
       throw error;
     }
-    toast.success(ORDER_ACTION_DONE[status]);
+    toast.success(choice === SWAP ? 'Swap completed. Now check the faulty item on the original order.' : ORDER_ACTION_DONE[status]);
     onChanged();
   };
 
-  const nextStatuses = order.allowedNextStatuses ?? [];
+  const allowed = order.allowedNextStatuses ?? [];
+  // The server leaves plain "Delivered" out while the faulty item is still to be collected: the swap takes its place.
+  const canSwap = order.orderStatus === 'OUT_FOR_DELIVERY' && isSwapPending(order);
+  const nextStatuses = canSwap ? [SWAP, ...allowed] : allowed;
 
   if (nextStatuses.length === 0) {
     if (compact) return null;
@@ -175,7 +201,7 @@ export function OrderActions({ order, onChanged, compact = false, quiet = false 
     <>
       <div className={compact ? 'flex flex-wrap justify-end gap-1.5 md:flex-nowrap' : 'flex flex-wrap gap-2'}>
         {nextStatuses.map((status) => {
-          const action = orderAction(from, status);
+          const action = actionOf(from, status);
           const isNegative = status === 'CANCELLED' || status === 'DELIVERY_FAILED';
           const button = (
             <Button
@@ -199,14 +225,19 @@ export function OrderActions({ order, onChanged, compact = false, quiet = false 
         tone={confirmation?.tone}
         noteLabel={confirmation?.noteLabel}
         minNoteLength={confirmation?.minNoteLength}
-        confirmLabel={confirming ? orderAction(from, confirming).label : ''}
+        confirmLabel={confirming ? actionOf(from, confirming).label : ''}
         onClose={() => setConfirming(null)}
         onConfirm={(note) => (confirming ? apply(confirming, note) : Promise.resolve())}>
         {confirming === 'DELIVERED' && order.kind === 'REPLACEMENT' ? (
-          <p>This completes the replacement and takes the items out of stock. There is nothing to collect. Press it only when the customer has the goods: it cannot be undone.</p>
+          <p>This completes the replacement and takes the items out of stock. There is nothing to collect. Press it only when the customer has the goods: a mistake can be undone only by a super admin, on the original order.</p>
+        ) : confirming === 'DELIVERY_FAILED' && order.kind === 'REPLACEMENT' ? (
+          <p>The stock stays kept aside for this replacement. You can send it out again, or decide something else on the original order.</p>
         ) : confirmation?.body}
-        {confirming === 'DELIVERED' ? <CodeNotice verification={order.handover?.verification} /> : null}
-        {order.openBox && confirming === 'DELIVERED' ? (
+        {confirming === 'DELIVERED' || confirming === SWAP ? <CodeNotice verification={order.handover?.verification} /> : null}
+        {canSwap && confirming === 'DELIVERY_FAILED' ? (
+          <CheckboxField label="The faulty item was collected, only the good one was not handed over" checked={oldItemCollected} onChange={(event) => setOldItemCollected(event.target.checked)} />
+        ) : null}
+        {order.openBox && (confirming === 'DELIVERED' || confirming === SWAP) ? (
           <CheckboxField label="The customer looked at the open-box items and accepts them" checked={openBoxAccepted} onChange={(event) => setOpenBoxAccepted(event.target.checked)} />
         ) : null}
         {order.openBox && confirming === 'DELIVERY_FAILED' ? (
@@ -363,7 +394,7 @@ function ReopenDeliveryAction({ order, onChanged }) {
   // Did the goods come back to the shop? Asked every time: it decides whether return windows start again.
   const [goodsReturned, setGoodsReturned] = useState(null);
 
-  // The server never reopens the delivery of a replacement: it already completed the case.
+  // The delivery of a replacement is undone on its case, on the original order, together with the case itself.
   if (admin.role !== 'SUPER_ADMIN' || order.orderStatus !== 'DELIVERED' || order.kind === 'REPLACEMENT') {
     return null;
   }

@@ -17,7 +17,7 @@ import { CodeCheck, VerifiedNote } from '@/features/delivery/code-check';
 import { useApiQuery } from '@/hooks/use-api-query';
 import { ApiError, getErrorMessage } from '@/services/api/api-error';
 import {
-  fetchDeliveryCode, fetchMyLedger, fetchRiderToday, markDelivered, markDeliveryFailed, markPickedUp, markPickupMissed, sendDeliveryCode, startDelivery, verifyDeliveryCode,
+  fetchDeliveryCode, fetchMyLedger, fetchRiderToday, markCollected, markDelivered, markDeliveryFailed, markPickedUp, markPickupMissed, markSwapped, sendDeliveryCode, startDelivery, verifyDeliveryCode,
 } from '@/services/api/riders-api';
 import { landmarkText, mapsLink } from '@/utils/address';
 import { cn } from '@/utils/cn';
@@ -28,6 +28,13 @@ import { randomId } from '@/utils/random-id';
 const STATUS_TEXT = { PLACED: 'New', CONFIRMED: 'Confirmed', PACKED: 'Packed', OUT_FOR_DELIVERY: 'Out for delivery' };
 const STATUS_TONE = { PLACED: 'warning', CONFIRMED: 'info', PACKED: 'info', OUT_FOR_DELIVERY: 'success' };
 const FAILED_REASONS = ['Customer not at home', 'Phone not answered', 'Address not found', 'Customer refused the order'];
+const SWAP_FAILED_REASONS = ['Customer did not hand over the faulty item', ...FAILED_REASONS];
+/** Why only the faulty item changed hands. `openBox`: what the shop is told when the new item was an open-box one. */
+const COLLECTED_REASONS = [
+  { text: 'The new item is faulty too', openBox: 'DAMAGED' },
+  { text: 'Customer did not accept the new item', openBox: 'REFUSED' },
+  { text: 'The new item was not with me' },
+];
 const MISSED_REASONS = ['Customer not at home', 'Phone not answered', 'Goods not ready', 'Customer changed their mind'];
 
 /** The task changed after this page loaded it (moved, sent out again, paid...): the action was not done. */
@@ -77,8 +84,11 @@ function DayBody({ data, onChanged }) {
   const toHandBack = data.pickups.reduce((sum, row) => sum + row.refundAtDoorPaise, 0);
   const close = () => setDialog(null);
   const atDoor = dialog?.kind === 'delivered' || dialog?.kind === 'refused';
-  // A code may have been sent or checked meanwhile, so the list is read again.
+  const swapping = dialog?.kind !== undefined && isSwap(dialog.row);
+  // A code may have been sent or checked meanwhile, so the list is read again. The window can report its closing late,
+  // when the next one is already open: that report must not close the next one.
   const closeDelivered = () => {
+    if (!atDoor) return;
     close();
     onChanged();
   };
@@ -110,10 +120,21 @@ function DayBody({ data, onChanged }) {
             <article key={row.id} className="rounded-2xl border border-line bg-surface p-3 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="font-mono text-sm font-semibold text-primary">{row.orderNumber}</p>
-                <Badge tone={STATUS_TONE[row.orderStatus]}>{STATUS_TEXT[row.orderStatus]}</Badge>
+                <span className="flex flex-wrap gap-1">
+                  {row.replacement ? <Badge tone="primary">{isSwap(row) ? 'Swap' : 'Replacement'}</Badge> : null}
+                  <Badge tone={STATUS_TONE[row.orderStatus]}>{STATUS_TEXT[row.orderStatus]}</Badge>
+                </span>
               </div>
+              {row.replacement ? <p className="text-xs text-muted">Replaces an item of order {row.replacement.originalOrderNumber}</p> : null}
               <Place place={row} name={row.customerName} phone={row.customerPhone} />
-              <ul className="mt-2 space-y-0.5 text-sm text-fg">
+              {isSwap(row) ? (
+                <>
+                  <h3 className="mt-3 text-xs font-semibold uppercase tracking-wide text-muted">Collect the faulty item</h3>
+                  <CollectList items={row.replacement.collect} className="mt-1" />
+                </>
+              ) : null}
+              {row.replacement ? <h3 className="mt-3 text-xs font-semibold uppercase tracking-wide text-muted">Hand over</h3> : null}
+              <ul className={cn('space-y-0.5 text-sm text-fg', row.replacement ? 'mt-1' : 'mt-2')}>
                 {row.items.map((item) => (
                   <li key={`${item.productName}-${item.packLabel ?? ''}`}>
                     {item.productName}{item.packLabel ? <span className="text-muted"> · {item.packLabel}</span> : null} <span className="text-muted">× {item.quantity}</span>
@@ -125,7 +146,7 @@ function DayBody({ data, onChanged }) {
               <p className={cn('mt-3 rounded-xl px-3 py-2 text-sm font-semibold', row.amountDuePaise > 0 ? 'bg-primary-soft text-primary' : 'bg-success-soft text-success')}>
                 {row.amountDuePaise > 0
                   ? `Collect ${formatCurrency(row.amountDuePaise)}${row.amountDuePaise < row.totalPaise ? ` (of ${formatCurrency(row.totalPaise)}, part already paid)` : ''}`
-                  : 'Already paid in full. Collect nothing.'}
+                  : row.replacement ? 'Replacement: no cash to collect.' : 'Already paid in full. Collect nothing.'}
               </p>
               {row.cashRisk && row.amountDuePaise > 0 ? (
                 <p className="mt-2 flex items-start gap-2 rounded-xl bg-danger-soft px-3 py-2 text-sm font-semibold text-danger">
@@ -181,20 +202,36 @@ function DayBody({ data, onChanged }) {
       ) : null}
 
       {/* One window for both, as a refusal can follow from "Delivered": a window closing late would close the next one too. */}
-      <Modal open={atDoor} onClose={closeDelivered} title={dialog?.kind === 'refused' ? 'Open-box items refused' : 'Delivered?'} description={atDoor ? `${dialog.row.orderNumber} · ${dialog.row.customerName}` : undefined}>
+      <Modal open={atDoor} onClose={closeDelivered} title={dialog?.kind === 'refused' ? 'Open-box items refused' : swapping ? 'Swap completed?' : 'Delivered?'} description={atDoor ? `${dialog.row.orderNumber} · ${dialog.row.customerName}` : undefined}>
         {dialog?.kind === 'delivered' ? <DeliveredForm row={dialog.row} onClose={close} onCancel={closeDelivered} onDone={onChanged} onRefused={() => setDialog({ kind: 'refused', row: dialog.row })} /> : null}
         {dialog?.kind === 'refused' ? <RefusedForm row={dialog.row} onClose={close} onDone={onChanged} /> : null}
       </Modal>
       <Modal open={dialog?.kind === 'failed'} onClose={close} title="Couldn't deliver" description={dialog?.kind === 'failed' ? `${dialog.row.orderNumber} · ${dialog.row.customerName}` : undefined}>
         {dialog?.kind === 'failed' ? (
           <ReasonForm
-            quick={FAILED_REASONS}
+            quick={swapping ? SWAP_FAILED_REASONS : FAILED_REASONS}
             confirmLabel="Mark not delivered"
-            explain="Bring the goods back to the shop. The shop will send the order out again or cancel it."
+            explain={swapping ? SWAP_FAILED_TEXT : `Bring the goods back to the shop. The shop will send the order out again${dialog.row.replacement ? '.' : ' or cancel it.'}`}
             onClose={close}
             onSubmit={async (reason, requestId) => {
               await markDeliveryFailed(dialog.row.id, { reason, requestId, attemptKey: dialog.row.attemptKey });
               return 'Recorded as not delivered.';
+            }}
+            onDone={onChanged}
+          />
+        ) : null}
+      </Modal>
+      <Modal open={dialog?.kind === 'collected'} onClose={close} title="Only faulty item collected" description={dialog?.kind === 'collected' ? `${dialog.row.orderNumber} · ${dialog.row.customerName}` : undefined}>
+        {dialog?.kind === 'collected' ? (
+          <ReasonForm
+            quick={COLLECTED_REASONS.map((reason) => reason.text)}
+            confirmLabel="Yes, collected"
+            explain="Use this only if you have the faulty item and did not hand over the new one. Bring both to the shop. If the customer kept the faulty item, choose “Couldn’t deliver”."
+            onClose={close}
+            onSubmit={async (reason, requestId) => {
+              const openBoxReason = hasOpenBox(dialog.row) ? COLLECTED_REASONS.find((entry) => reason.startsWith(entry.text))?.openBox : undefined;
+              await markCollected(dialog.row.id, { reason, requestId, attemptKey: dialog.row.attemptKey, ...(openBoxReason ? { openBoxReason } : {}) });
+              return 'Recorded. Bring both items to the shop.';
             }}
             onDone={onChanged}
           />
@@ -250,11 +287,16 @@ function DeliveryActions({ row, onOpen, onChanged }) {
     return (
       <div className="mt-3 grid grid-cols-2 gap-2">
         <Button variant="primary" className="min-h-11 gap-1.5" onClick={() => onOpen({ kind: 'delivered', row })}>
-          <Icon name="check" className="h-4 w-4" /> Delivered
+          <Icon name="check" className="h-4 w-4" /> {isSwap(row) ? 'Swap completed' : 'Delivered'}
         </Button>
         <Button className="min-h-11 gap-1.5 !text-danger" onClick={() => onOpen({ kind: 'failed', row })}>
           <Icon name="alert" className="h-4 w-4" /> Couldn&apos;t deliver
         </Button>
+        {isSwap(row) ? (
+          <Button className="col-span-2 min-h-11 gap-1.5" onClick={() => onOpen({ kind: 'collected', row })}>
+            <Icon name="returns" className="h-4 w-4" /> Only faulty item collected
+          </Button>
+        ) : null}
         {hasOpenBox(row) ? (
           <Button className="col-span-2 min-h-11 gap-1.5 !text-danger" onClick={() => onOpen({ kind: 'refused', row })}>
             <Icon name="products" className="h-4 w-4" /> Customer refused the open-box items
@@ -271,6 +313,21 @@ function Failure({ error }) {
 }
 
 const hasOpenBox = (row) => row.items.some((item) => item.openBox);
+/** Both items change hands in this visit. */
+const isSwap = (row) => (row.replacement?.collect.length ?? 0) > 0;
+const SWAP_FAILED_TEXT = 'Leave the faulty item with the customer, and bring the new one back to the shop.';
+
+function CollectList({ items, className }) {
+  return (
+    <ul className={cn('space-y-0.5 text-sm text-fg', className)}>
+      {items.map((item) => (
+        <li key={`${item.productName}-${item.packLabel ?? ''}`}>
+          {item.productName}{item.packLabel ? <span className="text-muted"> · {item.packLabel}</span> : null} <span className="text-muted">× {item.quantity}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function codeStepText({ state, canSend, rule }) {
   if (state === 'VERIFIED') return 'The delivery is verified.';
@@ -283,7 +340,8 @@ function DoorSteps({ row }) {
   if (row.orderStatus !== 'OUT_FOR_DELIVERY') return null;
   const steps = [
     row.verification && codeStepText(row.verification),
-    hasOpenBox(row) && 'Let the customer look at the open-box items before they pay.',
+    hasOpenBox(row) && (row.replacement ? 'Let the customer look at the new item first.' : 'Let the customer look at the open-box items before they pay.'),
+    isSwap(row) && 'Collect the faulty item before you hand over the new one.',
   ].filter(Boolean);
   if (steps.length === 0) return null;
   return (
@@ -305,7 +363,7 @@ function closeIfTaskChanged(failure, { toast, onClose, onDone }) {
 
 /**
  * Delivered: first the customer's code (when the order needs one), then the open-box check, then the cash. The cash
- * is prefilled with what is due; less is allowed (the rest stays due).
+ * is prefilled with what is due; less is allowed (the rest stays due). In a swap the faulty item takes the cash's place.
  */
 function DeliveredForm({ row, onClose, onCancel, onDone, onRefused }) {
   const toast = useToast();
@@ -313,6 +371,8 @@ function DeliveredForm({ row, onClose, onCancel, onDone, onRefused }) {
   const [withoutCode, setWithoutCode] = useState(false);
   const openBox = hasOpenBox(row);
   const [accepted, setAccepted] = useState(false);
+  const swapping = isSwap(row);
+  const [collected, setCollected] = useState(false);
   const due = row.amountDuePaise;
   const [amount, setAmount] = useState(() => (due > 0 ? paiseToRupeeInput(due) : '0'));
   const [error, setError] = useState(null);
@@ -347,6 +407,10 @@ function DeliveredForm({ row, onClose, onCancel, onDone, onRefused }) {
       setError('Let the customer look at the open-box items, then tick the box if they accept them.');
       return;
     }
+    if (swapping && !collected) {
+      setError('Collect every faulty item first, then tick the box.');
+      return;
+    }
     const paise = amount.trim() === '' ? 0 : parseRupeesToPaise(amount);
     if (paise === null) {
       setError('Enter the cash you collected, like 450 or 449.50. Enter 0 if you took none.');
@@ -359,8 +423,9 @@ function DeliveredForm({ row, onClose, onCancel, onDone, onRefused }) {
     setBusy(true);
     setError(null);
     try {
-      const result = await markDelivered(row.id, { requestId, cashCollectedPaise: paise, attemptKey: row.attemptKey, ...(openBox ? { openBoxAccepted: true } : {}) });
-      toast.success(paise > 0 ? `Delivered. ${formatCurrency(paise)} cash recorded; you now hold ${formatCurrency(result.cashInHandPaise)}.` : 'Delivered.');
+      const body = { requestId, attemptKey: row.attemptKey, ...(openBox ? { openBoxAccepted: true } : {}) };
+      const result = swapping ? await markSwapped(row.id, body) : await markDelivered(row.id, { ...body, cashCollectedPaise: paise });
+      toast.success(swapping ? 'Swap completed. Bring the faulty item to the shop.' : paise > 0 ? `Delivered. ${formatCurrency(paise)} cash recorded; you now hold ${formatCurrency(result.cashInHandPaise)}.` : 'Delivered.');
       onClose();
       onDone();
     } catch (failure) {
@@ -387,9 +452,18 @@ function DeliveredForm({ row, onClose, onCancel, onDone, onRefused }) {
       {verification?.state === 'VERIFIED' ? <VerifiedNote verification={verification} /> : null}
       {openBox ? (
         <div className="space-y-3 rounded-xl border border-line p-3">
-          <p className="text-sm text-fg">Let the customer look at the open-box items <strong>before</strong> you take any cash.</p>
+          <p className="text-sm text-fg">
+            {row.replacement ? 'Let the customer look at the new item first.' : <>Let the customer look at the open-box items <strong>before</strong> you take any cash.</>}
+          </p>
           <CheckboxField label="The customer looked at them and accepts them" checked={accepted} disabled={busy} onChange={(event) => setAccepted(event.target.checked)} />
           <button type="button" disabled={busy} onClick={onRefused} className="text-sm font-semibold text-danger hover:underline">The customer refuses them</button>
+        </div>
+      ) : null}
+      {swapping ? (
+        <div className="space-y-3 rounded-xl border border-line p-3">
+          <p className="text-sm text-fg">Collect the faulty item, with all its parts:</p>
+          <CollectList items={row.replacement.collect} />
+          <CheckboxField label="I have all of these" checked={collected} disabled={busy} onChange={(event) => setCollected(event.target.checked)} />
         </div>
       ) : null}
       {due > 0 ? (
@@ -398,12 +472,12 @@ function DeliveredForm({ row, onClose, onCancel, onDone, onRefused }) {
           <TextField label="Cash you collected (₹)" required inputMode="decimal" autoComplete="off" value={amount} onChange={(event) => setAmount(event.target.value)} hint="Count it before you leave. If they paid less, enter what you got; the rest stays due." />
         </>
       ) : (
-        <p className="rounded-xl bg-success-soft px-3 py-2 text-sm font-semibold text-success">Already paid in full. Collect nothing.</p>
+        <p className="rounded-xl bg-success-soft px-3 py-2 text-sm font-semibold text-success">{row.replacement ? 'Replacement: no cash to collect.' : 'Already paid in full. Collect nothing.'}</p>
       )}
       <Failure error={error} />
       <ModalActions>
         <Button type="button" onClick={onCancel} disabled={busy}>Not yet</Button>
-        <Button type="submit" variant="primary" loading={busy}>Yes, delivered</Button>
+        <Button type="submit" variant="primary" loading={busy}>{swapping ? 'Yes, swap completed' : 'Yes, delivered'}</Button>
       </ModalActions>
     </form>
   );
@@ -445,7 +519,9 @@ function RefusedForm({ row, onClose, onDone }) {
 
   return (
     <form onSubmit={submit} className="space-y-4">
-      <p className="rounded-xl bg-warning-soft px-3 py-2 text-sm font-semibold text-warning">Take no cash. If you already did, give it back. Bring all the goods of this order back to the shop.</p>
+      <p className="rounded-xl bg-warning-soft px-3 py-2 text-sm font-semibold text-warning">
+        {isSwap(row) ? SWAP_FAILED_TEXT : row.replacement ? 'Bring all the goods of this order back to the shop.' : 'Take no cash. If you already did, give it back. Bring all the goods of this order back to the shop.'}
+      </p>
       <div role="group" aria-label="Why did they refuse?" className="flex flex-wrap gap-2">
         {OPEN_BOX_REASONS.map((entry) => (
           <button key={entry.value} type="button" aria-pressed={reason === entry.value} onClick={() => setReason(entry.value)} className={cn('rounded-full border px-3 py-1.5 text-sm', reason === entry.value ? 'border-primary bg-primary text-on-primary' : 'border-line bg-surface text-fg hover:border-primary')}>

@@ -56,6 +56,10 @@ export const sendDeliveryCode = (orderId, body) => apiRequest(`/rider/orders/${a
 export const verifyDeliveryCode = (orderId, body) => apiRequest(`/rider/orders/${at(orderId)}/verify`, { method: 'POST', body });
 /** The delivery did not happen: `body` is { reason, requestId, attemptKey, openBoxReason? }. */
 export const markDeliveryFailed = (orderId, body) => apiRequest(`/rider/orders/${at(orderId)}/failed`, { method: 'POST', body });
+/** A swap: the faulty item was collected and the new one handed over. No cash is part of it. */
+export const markSwapped = (orderId, body) => apiRequest(`/rider/orders/${at(orderId)}/swapped`, { method: 'POST', body });
+/** Only the faulty item of a swap was collected, with the reason. The order goes out again later. */
+export const markCollected = (orderId, body) => apiRequest(`/rider/orders/${at(orderId)}/collected`, { method: 'POST', body });
 /** Goods collected; the receipt number is needed when a refund is handed back at the door. */
 export const markPickedUp = (caseId, body) => apiRequest(`/rider/pickups/${at(caseId)}/picked-up`, { method: 'POST', body });
 /** The pickup did not happen, with the reason. */

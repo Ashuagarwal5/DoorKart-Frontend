@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { RETURN_KIND_LABEL, nextStep } from './return-labels';
-import { FAULT_REASON_LABEL, replacementOptions } from './replacement-model';
+import { FAULT_REASON_LABEL, replacementInOrder, replacementOptions, undoableStep } from './replacement-model';
 
 const row = (changes = {}, order = {}) => ({
   kind: 'REPLACEMENT', status: 'APPROVED', goodsStage: 'WAITING', pickupAttempts: 0, approvedAmountPaise: 0, ...changes,
@@ -39,6 +39,30 @@ describe('replacementOptions', () => {
     expect(replacementOptions(row({ goodsStage: 'RECEIVED' }, { orderStatus: 'PACKED' })).others).toEqual(['OFFER_REFUND', 'CONVERT_TO_REFUND', 'CLOSE_WITHOUT_REPLACEMENT']);
   });
 
+  it('sends a swap out without a pickup, and keeps the other ways out', () => {
+    const swapped = (changes, order) => ({ ...row(changes), replacement: { ...row({}, order).replacement, mode: 'SWAP' } });
+    expect(replacementOptions(swapped())).toEqual({ main: null, others: ['BROUGHT_IN', 'WAIT_FOR_STOCK', 'OFFER_REFUND', 'CONVERT_TO_REFUND', 'REJECT'] });
+    expect(replacementInOrder(swapped())).toContain('collected in the same visit');
+    expect(replacementOptions(swapped({}, { orderStatus: 'OUT_FOR_DELIVERY' }))).toEqual({ main: null, others: ['BROUGHT_IN'] });
+    expect(replacementOptions(swapped({}, { awaitingStock: true, stockReady: false })).main).toBe('RESERVE_STOCK');
+    expect(replacementOptions(swapped({ goodsStage: 'PICKED_UP' }, { orderStatus: 'DELIVERY_FAILED' })).main).toBe('RECEIVE');
+  });
+
+  it('lets only a super admin take back what was recorded at the door', () => {
+    const at = (order, changes = {}, mode = 'SWAP') => ({ ...row(changes), replacement: { ...row({}, order).replacement, mode } });
+    const swapEvents = [{ action: 'SWAP_COMPLETED' }];
+    const done = at({ orderStatus: 'DELIVERED' }, { goodsStage: 'PICKED_UP', events: swapEvents });
+    expect([undoableStep(done), replacementOptions(done).others]).toEqual(['SWAP_COMPLETED', []]);
+    expect(replacementOptions(done, { isSuperAdmin: true })).toEqual({ main: 'RECEIVE', others: ['UNDO_SWAP'] });
+    // Checked at the shop: too late.
+    expect(undoableStep({ ...done, status: 'COMPLETED', goodsStage: 'RECEIVED', receivedAt: '2026-12-30T10:00:00Z' })).toBeNull();
+    expect(undoableStep(at({ orderStatus: 'DELIVERY_FAILED' }, { goodsStage: 'PICKED_UP' }))).toBe('OLD_ITEM_COLLECTED');
+    // With pickup first, the delivery comes last and can be taken back although it closed the case.
+    const last = at({ orderStatus: 'DELIVERED' }, { status: 'COMPLETED', goodsStage: 'RECEIVED', receivedAt: '2026-12-30T10:00:00Z', events: [{ action: 'REPLACEMENT_DELIVERED' }, { action: 'COMPLETE' }] }, 'PICKUP_FIRST');
+    expect(replacementOptions(last, { isSuperAdmin: true })).toEqual({ main: null, others: ['UNDO_SWAP'] });
+    for (const untouched of [at({}), at({ orderStatus: 'DELIVERY_FAILED' }), at({}, { goodsStage: 'PICKED_UP' }, 'PICKUP_FIRST'), { ...done, status: 'REJECTED' }]) expect(undoableStep(untouched)).toBeNull();
+  });
+
   it('offers a refund only once', () => {
     expect(replacementOptions(row({ replacement: { refundOfferedAt: '2026-12-30T10:00:00Z', order: { orderStatus: 'CONFIRMED', awaitingStock: true } } })).others).not.toContain('OFFER_REFUND');
   });
@@ -52,6 +76,9 @@ describe('nextStep for a replacement', () => {
     expect(text({ goodsStage: 'RECEIVED' })).toBe('Pack and send the replacement');
     expect(text({ goodsStage: 'RECEIVED' }, { awaitingStock: true, stockReady: false })).toBe('Get the item in stock, or offer a refund');
     expect(text({}, { awaitingStock: true, stockReady: true })).toContain('Stock has arrived');
+    const swap = (order) => nextStep({ ...row(), replacement: { ...row({}, order).replacement, mode: 'SWAP' } }).text;
+    expect(swap({})).toBe('Pack and send the replacement');
+    expect(swap({ orderStatus: 'OUT_FOR_DELIVERY' })).toBe('On its way: swapped at the door');
     expect(text({ status: 'REJECTED' })).toBe('Closed without a replacement');
     expect(text({ status: 'COMPLETED' })).toBe('Done');
     expect(nextStep({ ...row(), status: 'REQUESTED', requestedBy: 'SHOP' }).text).toContain('replace, refund or reject');

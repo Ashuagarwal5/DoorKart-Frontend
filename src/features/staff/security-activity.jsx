@@ -68,6 +68,8 @@ function describe(event) {
       return [{ CANCEL: 'Order cancelled', WAIT_FOR_STOCK: 'Waiting for stock' }[details.decision] ?? 'Order kept', details.writtenOffUnits > 0 && `${details.writtenOffUnits} written off`, details.note].filter(Boolean).join(' · ');
     case 'REPLACEMENT_LIMIT_OVERRIDDEN':
       return `Replacement number ${details.replacementNumber} of the same item`;
+    case 'REPLACEMENT_SWAP_UNDONE':
+      return [{ SWAP_COMPLETED: 'Swap', OLD_ITEM_COLLECTED: 'Faulty item collected' }[details.undone] ?? 'Delivery', details.reason].filter(Boolean).join(' · ');
     case 'NOTIFICATION_PROVIDER_CHANGED':
       return [details.change, details.projectId && `project ${details.projectId}`].filter(Boolean).join(', ');
     default:

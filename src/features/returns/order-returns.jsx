@@ -13,6 +13,7 @@ import { Icon } from '@/components/ui/icons';
 import { QueryView, TextSkeleton } from '@/components/ui/states';
 import { useToast } from '@/components/ui/toast';
 import { Tooltip } from '@/components/ui/tooltip';
+import { useAdmin } from '@/features/auth/auth-context';
 import { useApiQuery } from '@/hooks/use-api-query';
 import { ApiError } from '@/services/api/api-error';
 import { createReturn, fetchOrderReturns, fetchRefundQuote, returnAction } from '@/services/api/returns-api';
@@ -25,8 +26,8 @@ import { formatCurrency, paiseToRupeeInput, parseRupeesToPaise } from '@/utils/m
 import { randomId } from '@/utils/random-id';
 import { parseLocalInput, toLocalInput } from '@/utils/sale';
 
-import { FAULT_REASON_LABEL, replacementOptions } from './replacement-model';
-import { ApproveReplacementFields, RefundInsteadFields, ReplacementFacts } from './replacement-steps';
+import { awaitsSwap, FAULT_REASON_LABEL, replacementInOrder, replacementOptions, undoableStep } from './replacement-model';
+import { ApproveReplacementFields, RefundInsteadFields, ReplacementFacts, UndoFields } from './replacement-steps';
 import { CUSTOMER_REASON_LABEL, REQUESTED_BY_LABEL, RETURN_KIND_LABEL, RETURN_STATUS_TONE, refundOwed, shopDay, shopDayOf } from './return-labels';
 import { useReturnMutation } from './use-return-mutation';
 
@@ -55,6 +56,9 @@ const EVENT_TEXT = {
   CONVERT_TO_REFUND: 'Changed to a refund, agreed by the customer',
   CLOSE_WITHOUT_REPLACEMENT: 'Closed without a replacement',
   REPLACEMENT_DELIVERED: 'Replacement delivered',
+  SWAP_COMPLETED: 'Swapped at the door: faulty item collected, good one handed over',
+  OLD_ITEM_COLLECTED: 'Only the faulty item collected',
+  SWAP_UNDONE: 'Undone: it was recorded by mistake',
   COMPLETE: 'Case closed',
 };
 const QUICK_REASONS = ['Damaged on arrival', 'Wrong item delivered', 'Not as described', 'Customer changed mind', 'Missing parts'];
@@ -168,7 +172,10 @@ function caseSteps(row) {
   const planned = row.goodsStage === 'PICKUP_SCHEDULED' ? `Planned ${formatDate(row.pickupScheduledFor)}` : null;
   const pickup = { label: broughtIn ? 'Brought to shop' : 'Picked up', at: row.pickedUpAt ?? (broughtIn ? row.receivedAt : null), done: Boolean(row.pickedUpAt || row.receivedAt), sub: planned };
   const inspected = { label: 'Inspected', at: row.receivedAt, done: Boolean(row.receivedAt) };
-  if (row.kind === 'REPLACEMENT') return [...steps, pickup, inspected, { label: 'Replaced', at: row.replacement.replacedAt, done: Boolean(row.replacement.replacedAt) }];
+  if (row.kind === 'REPLACEMENT') {
+    const replaced = { label: 'Replaced', at: row.replacement.replacedAt, done: Boolean(row.replacement.replacedAt) };
+    return row.replacement.mode === 'SWAP' ? [...steps, pickup, replaced, inspected] : [...steps, pickup, inspected, replaced];
+  }
   if (!refund) return [...steps, pickup, inspected];
   return row.refundTiming === 'AT_PICKUP' ? [...steps, pickup, refund, inspected] : [...steps, pickup, inspected, refund];
 }
@@ -217,7 +224,7 @@ function CaseFacts({ row }) {
     });
   }
   if (open && row.goodsStage === 'WAITING' && row.kind !== 'REFUND_ONLY') {
-    facts.push({ icon: 'location', tone: 'text-muted', text: 'The goods are still with the customer. Plan a pickup, or record them when the customer brings them in.' });
+    facts.push({ icon: 'location', tone: 'text-muted', text: awaitsSwap(row) ? 'The faulty item is still with the customer. It is collected when the replacement is delivered.' : 'The goods are still with the customer. Plan a pickup, or record them when the customer brings them in.' });
   }
   const missed = row.pickupAttempts - (row.pickedUpAt ? 1 : 0);
   if (missed > 0) facts.push({ icon: 'alert', tone: 'text-warning', text: `${missed} missed pickup${missed === 1 ? '' : 's'}` });
@@ -249,7 +256,10 @@ function CaseFacts({ row }) {
 }
 
 function ReturnCaseCard({ row, reload }) {
+  const isSuperAdmin = useAdmin().role === 'SUPER_ADMIN';
   const open = row.status === 'REQUESTED' || row.status === 'APPROVED';
+  // A finished replacement still has one step: taking back a delivery recorded by mistake.
+  const hasSteps = open || (isSuperAdmin && undoableStep(row) !== null);
   const amountLabel = row.refundPaidAt ? 'Paid back' : row.status === 'COMPLETED' ? 'Refund' : 'Approved';
   return (
     // No overflow clipping here: date choosers in the step form open over the card's edges.
@@ -289,7 +299,7 @@ function ReturnCaseCard({ row, reload }) {
         ) : null}
 
         {/* Any recorded step changes one of these, so the form starts afresh on the next step (a reschedule included). */}
-        {open ? <CaseActions key={[row.status, row.goodsStage, row.refundPaidAt, row.pickupScheduledFor, row.pickupSlot, row.pickupAssigneeName, row.pickupAttempts, row.kind, row.replacement?.refundOfferedAt, row.replacement?.order?.orderStatus, row.replacement?.order?.awaitingStock].join('|')} row={row} reload={reload} /> : null}
+        {hasSteps ? <CaseActions key={[row.status, row.goodsStage, row.refundPaidAt, row.pickupScheduledFor, row.pickupSlot, row.pickupAssigneeName, row.pickupAttempts, row.kind, row.replacement?.refundOfferedAt, row.replacement?.order?.orderStatus, row.replacement?.order?.awaitingStock].join('|')} row={row} isSuperAdmin={isSuperAdmin} reload={reload} /> : null}
 
         <details className="group text-sm">
           <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs font-semibold text-primary">
@@ -393,8 +403,8 @@ function ReturnItemRow({ row, item, reload }) {
  * The step a case is waiting for, and the other steps the shop may take instead. "BROUGHT_IN" is the
  * inspection step started from the shop counter, when the customer brings the goods back themselves.
  */
-function caseOptions(row) {
-  if (row.kind === 'REPLACEMENT') return replacementOptions(row);
+function caseOptions(row, isSuperAdmin) {
+  if (row.kind === 'REPLACEMENT') return replacementOptions(row, { isSuperAdmin });
   if (row.status === 'REQUESTED') return { main: 'APPROVE', others: ['REJECT'] };
   if (row.kind === 'REFUND_ONLY') return { main: refundOwed(row) ? 'PAY_REFUND' : null, others: ['REJECT'] };
   if (row.goodsStage === 'WAITING') return { main: 'SCHEDULE_PICKUP', others: ['PICK_UP', 'BROUGHT_IN', 'REJECT'] };
@@ -419,6 +429,7 @@ const STEP_COPY = {
   OFFER_REFUND: { title: 'Offer a refund instead', other: 'Offer a refund' },
   CONVERT_TO_REFUND: { title: 'Give a refund instead of a replacement', other: 'Customer wants a refund' },
   CLOSE_WITHOUT_REPLACEMENT: { title: 'Close without a replacement', other: 'Nothing wrong with it' },
+  UNDO_SWAP: { title: 'Undo what was recorded at the door', other: 'Recorded by mistake?' },
 };
 /** Steps that end the case with nothing for the customer. */
 const NEGATIVE = ['REJECT', 'CLOSE_WITHOUT_REPLACEMENT'];
@@ -435,9 +446,9 @@ const DEFAULT_NOTE = {
 };
 
 /** The case's next step as one form, with the other allowed steps offered beside it. */
-function CaseActions({ row, reload }) {
+function CaseActions({ row, isSuperAdmin, reload }) {
   const toast = useToast();
-  const options = caseOptions(row);
+  const options = caseOptions(row, isSuperAdmin);
   // The planned rider is the likely "who" for a pickup; a refund at the shop defaults to whoever records it.
   const defaultWho = (step) => (step === 'PICK_UP' || step === 'PICKUP_FAILED' ? (row.pickupAssigneeName ?? '') : '');
   // A replacement that moves on in its own order has no main step: its other steps are only offered.
@@ -445,6 +456,7 @@ function CaseActions({ row, reload }) {
   const [action, setActionState] = useState(options.main ?? (replacing ? null : options.others[0]) ?? null);
   const [note, setNote] = useState(DEFAULT_NOTE[action] ?? '');
   const [amount, setAmount] = useState(paiseToRupeeInput(row.requestedAmountPaise));
+  const [replacementMode, setReplacementMode] = useState('SWAP');
   const [timing, setTiming] = useState('AFTER_INSPECTION');
   const [pickupDate, setPickupDate] = useState(shopDay(0));
   const [slot, setSlot] = useState(row.pickupSlot ?? '');
@@ -521,10 +533,11 @@ function CaseActions({ row, reload }) {
       case 'PICKUP_FAILED':
         return { ...base, action, ...doneBy() };
       case 'APPROVE_REPLACEMENT':
-        return { ...base, action, mode: 'PICKUP_FIRST' };
+        return { ...base, action, mode: replacementMode };
       case 'RESERVE_STOCK':
       case 'WAIT_FOR_STOCK':
       case 'OFFER_REFUND':
+      case 'UNDO_SWAP':
         return { ...base, action };
       case 'CONVERT_TO_REFUND':
         return { ...base, action, amountPaise: quote.data.refundPaise };
@@ -578,6 +591,7 @@ function CaseActions({ row, reload }) {
     OFFER_REFUND: 'Send the offer',
     CONVERT_TO_REFUND: 'Change to a refund',
     CLOSE_WITHOUT_REPLACEMENT: 'Close the case',
+    UNDO_SWAP: 'Undo it',
   }[action];
   const negative = NEGATIVE.includes(action);
   const others = [options.main, ...options.others].filter((option) => option && option !== action);
@@ -609,7 +623,7 @@ function CaseActions({ row, reload }) {
       <div className="space-y-2 rounded-xl border border-primary/30 bg-primary-soft/20 p-3">
         <p className="flex items-center gap-2 text-sm font-semibold text-fg">
           <Icon name="arrowRight" className="h-4 w-4 text-primary" />
-          <span>The faulty item is checked. Now pack and deliver <Link href={`/orders/${row.replacement.order.id}`} className="text-primary hover:underline">{row.replacement.order.orderNumber}</Link>.</span>
+          <span>{replacementInOrder(row)} <Link href={`/orders/${row.replacement.order.id}`} className="text-primary hover:underline">{row.replacement.order.orderNumber}</Link>.</span>
         </p>
         {chooser}
       </div>
@@ -634,7 +648,8 @@ function CaseActions({ row, reload }) {
       <fieldset disabled={mutation.frozen} className="space-y-3">
         {action === 'APPROVE' ? <ApproveFields row={row} amount={amount} setAmount={setAmount} timing={timing} setTiming={setTiming} /> : null}
 
-        {action === 'APPROVE_REPLACEMENT' ? <ApproveReplacementFields row={row} /> : null}
+        {action === 'APPROVE_REPLACEMENT' ? <ApproveReplacementFields row={row} mode={replacementMode} setMode={setReplacementMode} /> : null}
+        {action === 'UNDO_SWAP' ? <UndoFields row={row} /> : null}
         {refundInstead ? <RefundInsteadFields action={action} quote={quote} confirmed={confirmed} setConfirmed={setConfirmed} /> : null}
         {action === 'RESERVE_STOCK' ? (
           <p className="text-xs text-muted">Keeps enough of your free stock for this replacement, so nobody else can buy it. Stock of other orders is never taken. If there is not enough yet, nothing changes.</p>
@@ -686,7 +701,9 @@ function CaseActions({ row, reload }) {
           <>
             <p className="text-xs text-muted">
               Count what came back and check it. Say how many can be sold again; nothing is added to stock until you restock it.
-              {replacing ? ' Every item to be replaced must be here. If one is missing, or nothing is wrong, close the case without a replacement instead.' : ''}
+              {!replacing ? '' : row.replacement?.replacedAt
+                ? ' The customer already has the replacement, so every faulty item must be here. If one is missing, find it, or ask a super admin to undo the swap.'
+                : ' Every item to be replaced must be here. If one is missing, or nothing is wrong, close the case without a replacement instead.'}
             </p>
             <div className="space-y-2">
               {row.items.map((item) => (
@@ -752,13 +769,13 @@ function CaseActions({ row, reload }) {
         ) : null}
 
         <TextArea
-          label={negative ? `Why is it ${action === 'REJECT' ? 'rejected' : 'closed'}? (staff only)` : action === 'PICKUP_FAILED' ? 'What happened?' : action === 'SCHEDULE_PICKUP' && movingRider ? `Why is it moving from ${row.pickupRider.name}?` : 'Note for the record'}
+          label={negative ? `Why is it ${action === 'REJECT' ? 'rejected' : 'closed'}? (staff only)` : action === 'PICKUP_FAILED' ? 'What happened?' : action === 'SCHEDULE_PICKUP' && movingRider ? `Why is it moving from ${row.pickupRider.name}?` : action === 'UNDO_SWAP' ? 'What went wrong?' : 'Note for the record'}
           hint={negative ? 'Kept in the case history for staff. Never shown to the customer.' : undefined}
           rows={2}
-          minLength={3}
-          maxLength={1000}
+          minLength={action === 'UNDO_SWAP' ? 5 : 3}
+          maxLength={action === 'UNDO_SWAP' ? 300 : 1000}
           required
-          placeholder={action === 'REJECT' ? 'e.g. Asked after the return window' : action === 'PICKUP_FAILED' ? 'e.g. Customer not at home' : 'e.g. Checked with the customer'}
+          placeholder={action === 'UNDO_SWAP' ? 'e.g. Tapped on the wrong order' : action === 'REJECT' ? 'e.g. Asked after the return window' : action === 'PICKUP_FAILED' ? 'e.g. Customer not at home' : 'e.g. Checked with the customer'}
           value={note}
           onChange={(event) => setNote(event.target.value)}
         />
