@@ -1,4 +1,4 @@
-import { replacementNextStep } from './replacement-model';
+import { FAULT_REASON_LABEL, replacementNextStep } from './replacement-model';
 
 export const RETURN_KIND_LABEL = { RETURN_ONLY: 'Return only', REFUND_ONLY: 'Refund only', RETURN_REFUND: 'Return and refund', REPLACEMENT: 'Replacement' };
 
@@ -18,6 +18,8 @@ export const CUSTOMER_REASON_LABEL = {
   NO_LONGER_NEEDED: 'No longer needed',
   OTHER: 'Other reason',
 };
+/** That reason in words. Some reasons only a replacement has, also once it became a refund. */
+export const customerReasonLabel = (reason) => CUSTOMER_REASON_LABEL[reason] ?? FAULT_REASON_LABEL[reason] ?? reason;
 
 /** Where the returned goods are. */
 export const GOODS_STAGE_LABEL = {

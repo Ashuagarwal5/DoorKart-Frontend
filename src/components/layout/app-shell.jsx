@@ -36,7 +36,7 @@ function NavPill({ href, stats, active }) {
   }
   // New requests from customers come first: they wait for the shop's decision.
   if (href === '/returns' && stats.customerReturnRequests > 0) {
-    const label = `${stats.customerReturnRequests} return request${stats.customerReturnRequests === 1 ? '' : 's'} from customers to review`;
+    const label = `${stats.customerReturnRequests} request${stats.customerReturnRequests === 1 ? '' : 's'} from customers to review`;
     return <span aria-label={label} title={label} className={cn(pill, 'bg-primary text-on-primary')}>{stats.customerReturnRequests}</span>;
   }
   if (href === '/returns' && stats.openReturns > 0) {

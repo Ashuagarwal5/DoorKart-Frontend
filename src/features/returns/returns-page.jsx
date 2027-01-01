@@ -32,7 +32,7 @@ import { formatDateTime } from "@/utils/date";
 import { formatCurrency } from "@/utils/money";
 
 import {
-  CUSTOMER_REASON_LABEL,
+  customerReasonLabel,
   GOODS_STAGE_LABEL,
   REQUESTED_BY_LABEL,
   RETURN_KIND_LABEL,
@@ -125,7 +125,7 @@ function buildColumns(now) {
           // The customer's own choice and words, from the app.
           <div className="max-w-xs text-sm" title={row.customerDetails ?? undefined}>
             <p className="font-medium text-fg">
-              {CUSTOMER_REASON_LABEL[row.customerReason] ?? row.customerReason}
+              {customerReasonLabel(row.customerReason)}
             </p>
             {row.customerDetails ? (
               <p className="line-clamp-2 break-words text-xs text-muted">
@@ -450,7 +450,7 @@ export function ReturnsPage() {
             <Icon name="bell" className="h-4 w-4 text-primary" />
             <span>
               <strong>{stats.customerRequests}</strong>{" "}
-              {stats.customerRequests === 1 ? "return request" : "return requests"}{" "}
+              {stats.customerRequests === 1 ? "request" : "requests"}{" "}
               from customers in the app {stats.customerRequests === 1 ? "waits" : "wait"} for your review.
             </span>
           </p>

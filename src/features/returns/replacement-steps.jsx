@@ -135,7 +135,7 @@ export function RefundInsteadFields({ action, quote, confirmed, setConfirmed }) 
           <CheckboxField label={`I spoke to the customer, and they agree to a refund of ${formatCurrency(refundPaise)} instead of a replacement.`} checked={confirmed} required onChange={(event) => setConfirmed(event.target.checked)} />
         </>
       ) : (
-        <p className="text-xs text-muted">The customer is told the amount. Nothing changes until they agree: then choose “Customer wants a refund”.</p>
+        <p className="text-xs text-muted">The customer is told the amount and can accept it in the app. Nothing changes until they agree. If they tell you instead, choose “Customer wants a refund”.</p>
       )}
     </>
   );

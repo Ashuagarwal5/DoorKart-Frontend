@@ -121,10 +121,13 @@ function groupStatus(group, values, view) {
       const openBox = on('delivery.openBoxEnabled');
       return { text: `${code}, open-box ${openBox ? 'on' : 'off'}`, tone: openBox || code !== 'Code off' ? 'success' : 'neutral' };
     }
-    case 'returns':
-      return on('returns.customerRequestsEnabled')
-        ? { text: `Customers can ask within ${values['returns.windowDays'] || '7'} days of delivery`, tone: 'success' }
-        : { text: 'Customers cannot ask in the app', tone: 'neutral' };
+    case 'returns': {
+      const returns = on('returns.customerRequestsEnabled');
+      const replacements = on('replacements.customerRequestsEnabled') ? 'replacements on' : 'replacements off';
+      return returns
+        ? { text: `Returns on, ${replacements}`, tone: 'success' }
+        : { text: `Returns off, ${replacements}`, tone: 'neutral' };
+    }
     case 'app':
       return filled(values['app.customerMinVersion'])
         ? { text: `Apps older than ${values['app.customerMinVersion']} must update`, tone: 'warning' }

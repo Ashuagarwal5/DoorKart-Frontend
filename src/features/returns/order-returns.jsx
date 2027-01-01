@@ -28,7 +28,7 @@ import { parseLocalInput, toLocalInput } from '@/utils/sale';
 
 import { awaitsSwap, FAULT_REASON_LABEL, replacementInOrder, replacementOptions, undoableStep } from './replacement-model';
 import { ApproveReplacementFields, RefundInsteadFields, ReplacementFacts, UndoFields } from './replacement-steps';
-import { CUSTOMER_REASON_LABEL, REQUESTED_BY_LABEL, RETURN_KIND_LABEL, RETURN_STATUS_TONE, refundOwed, shopDay, shopDayOf } from './return-labels';
+import { customerReasonLabel, REQUESTED_BY_LABEL, RETURN_KIND_LABEL, RETURN_STATUS_TONE, refundOwed, shopDay, shopDayOf } from './return-labels';
 import { useReturnMutation } from './use-return-mutation';
 
 /** What each case type means, for the type picker. */
@@ -336,12 +336,14 @@ function CaseReason({ row }) {
   return (
     <div className="rounded-lg border-l-4 border-primary/50 bg-bg px-3 py-2 text-sm">
       <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">Customer’s reason, from the app</p>
-      <p className="font-medium text-fg">{CUSTOMER_REASON_LABEL[row.customerReason] ?? row.customerReason}</p>
+      <p className="font-medium text-fg">{customerReasonLabel(row.customerReason)}</p>
       {row.customerDetails ? <p className="mt-0.5 whitespace-pre-wrap break-words text-fg">“{row.customerDetails}”</p> : null}
-      <p className="mt-1 text-[11px] text-muted">
-        DoorKart worked out the amount asked for from what the customer paid
-        {row.deliveryRefundPaise > 0 ? `, including the ${formatCurrency(row.deliveryRefundPaise)} delivery charge` : ''}. You can approve less after checking the items.
-      </p>
+      {row.requestedAmountPaise > 0 ? (
+        <p className="mt-1 text-[11px] text-muted">
+          DoorKart worked out the amount asked for from what the customer paid
+          {row.deliveryRefundPaise > 0 ? `, including the ${formatCurrency(row.deliveryRefundPaise)} delivery charge` : ''}. You can approve less after checking the items.
+        </p>
+      ) : null}
     </div>
   );
 }
