@@ -40,6 +40,8 @@ export function TemplateFormLoader({ template, initialEventKey }) {
 }
 
 const KEY_PATTERN = /^[a-z][a-z0-9_]{2,59}$/;
+// The server's own limits for what may be typed. Longer than what a customer sees, because variables are replaced.
+const TEXT_MAX = { title: 200, body: 600 };
 
 function metadataToText(metadata) {
   return metadata ? Object.entries(metadata).map(([key, value]) => `${key}=${value}`).join('\n') : '';
@@ -89,7 +91,14 @@ function TemplateForm({ meta, template, initialEventKey }) {
   const variables = meta.variables.filter((variable) => allowed.has(variable.key));
   const groups = [...new Set(variables.map((variable) => variable.group))];
   const suggestion = TEMPLATE_SUGGESTIONS[form.eventKey];
-  const useSuggestion = () => setForm((old) => ({ ...old, title: suggestion.title, body: suggestion.body }));
+  const changeText = (field, value) => {
+    setForm((old) => ({ ...old, [field]: value }));
+    setErrors((old) => (old[field] ? { ...old, [field]: undefined } : old));
+  };
+  const useSuggestion = () => {
+    setForm((old) => ({ ...old, title: suggestion.title, body: suggestion.body }));
+    setErrors((old) => ({ ...old, title: undefined, body: undefined }));
+  };
 
   /** A new template follows the event: its name (until typed over) and whether it starts on. */
   const changeEvent = (eventKey) => {
@@ -134,6 +143,12 @@ function TemplateForm({ meta, template, initialEventKey }) {
     const start = element?.selectionStart ?? current.length;
     const end = element?.selectionEnd ?? current.length;
     const next = current.slice(0, start) + token + current.slice(end);
+    // maxLength stops typing only, and the server refuses a longer text, which would leave the preview empty.
+    if (next.length > TEXT_MAX[focused]) {
+      setErrors((old) => ({ ...old, [focused]: `No room for ${token}. The ${focused === 'title' ? 'title' : 'message'} can have up to ${TEXT_MAX[focused]} characters. Shorten it first.` }));
+      return;
+    }
+    setErrors((old) => ({ ...old, [focused]: undefined }));
     setForm((old) => ({ ...old, [focused]: next }));
     requestAnimationFrame(() => {
       element?.focus();
@@ -257,11 +272,11 @@ function TemplateForm({ meta, template, initialEventKey }) {
                 label="Title"
                 required
                 value={form.title}
-                maxLength={200}
+                maxLength={TEXT_MAX.title}
                 placeholder={suggestion?.title ?? 'Order delivered!'}
                 error={errors['title']}
                 onFocus={() => setFocused('title')}
-                onChange={(e) => setForm({ ...form, title: e.target.value })}
+                onChange={(e) => changeText('title', e.target.value)}
               />
               <p className="text-xs">{counter(titleLength, titleLimit)}</p>
             </div>
@@ -272,11 +287,11 @@ function TemplateForm({ meta, template, initialEventKey }) {
                 required
                 rows={4}
                 value={form.body}
-                maxLength={600}
+                maxLength={TEXT_MAX.body}
                 placeholder={suggestion?.body ?? 'Hi {username}, your order {order_number} has been delivered.'}
                 error={errors['body']}
                 onFocus={() => setFocused('body')}
-                onChange={(e) => setForm({ ...form, body: e.target.value })}
+                onChange={(e) => changeText('body', e.target.value)}
               />
               <p className="text-xs">{counter(bodyLength, bodyLimit)}</p>
               {/\n/.test(form.body) ? (

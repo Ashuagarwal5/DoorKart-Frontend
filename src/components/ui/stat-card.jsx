@@ -5,18 +5,20 @@ const TONES = {
   primary: 'bg-primary-soft text-primary',
   success: 'bg-success-soft text-success',
   warning: 'bg-warning-soft text-warning',
+  danger: 'bg-danger-soft text-danger',
+  info: 'bg-info-soft text-info',
   neutral: 'bg-bg text-muted',
 };
 
-/** A headline count that is also a filter: press it to show just those. */
+/** A headline count. With `onClick` it is also a filter: press it to show just those. Without, it is plain text. */
 export function StatCard({ label, value, icon, tone = 'primary', active, loading, onClick, className }) {
+  const Tag = onClick ? 'button' : 'div';
   return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
+    <Tag
+      {...(onClick ? { type: 'button', 'aria-pressed': active, onClick } : {})}
       className={cn(
-        'flex items-center gap-3 rounded-2xl border bg-surface p-3 text-left shadow-sm transition hover:shadow-md sm:p-4',
+        'flex items-center gap-3 rounded-2xl border bg-surface p-3 text-left shadow-sm sm:p-4',
+        onClick && 'transition hover:shadow-md',
         active ? 'border-primary ring-1 ring-primary' : 'border-line',
         className
       )}>
@@ -27,6 +29,6 @@ export function StatCard({ label, value, icon, tone = 'primary', active, loading
         <span className="block truncate text-xs font-medium text-muted sm:text-sm">{label}</span>
         <span className="block text-xl font-bold tabular-nums text-fg sm:text-2xl">{loading ? <span aria-label="Loading" className="mt-1 block h-6 w-12 animate-pulse rounded-md bg-line" /> : (value ?? '–')}</span>
       </span>
-    </button>
+    </Tag>
   );
 }

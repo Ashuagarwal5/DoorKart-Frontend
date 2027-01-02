@@ -279,9 +279,9 @@ export function CategoriesPage() {
           ) : (
             <span className="text-xs text-muted">Showing every category. Use the filters to narrow the list.</span>
           )}
-          <div className="ml-auto flex items-center gap-2">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
             <span className="text-xs text-muted">Sort by</span>
-            <Dropdown label="Sort by" hideLabel className="w-44" value={sort} options={SORT_OPTIONS} onChange={setSort} />
+            <Dropdown label="Sort by" hideLabel className="min-w-44 flex-1 sm:w-44 sm:flex-none" value={sort} options={SORT_OPTIONS} onChange={setSort} />
             <Button size="sm" disabled={isFiltering} onClick={() => setCollapsed(new Set())}>Expand all</Button>
             <Button size="sm" disabled={isFiltering} onClick={() => setCollapsed(new Set(parents.map((node) => node.category.id)))}>Collapse all</Button>
           </div>
